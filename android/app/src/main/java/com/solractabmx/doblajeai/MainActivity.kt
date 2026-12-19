@@ -43,7 +43,6 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.common.audio.ToInt16PcmAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
-import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -442,8 +441,7 @@ private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Floa
                                         .build()
                                     val gapBeforeUs = (start * 1_000_000f).toLong().coerceAtLeast(0L)
                                     val gapAfterUs = ((totalSeconds - start - clipDuration) * 1_000_000f).toLong().coerceAtLeast(0L)
-                                    val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-                                        .experimentalSetForceAudioTrack(true)
+                                    val sequence = EditedMediaItemSequence.Builder()
                                         .addGap(gapBeforeUs)
                                         .addItem(clip)
                                         .addGap(gapAfterUs)
@@ -470,7 +468,7 @@ private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Floa
                                             timelineExportMessage = "Error al mezclar/exportar: " + (exception.message ?: "formato de audio no compatible")
                                         }
                                     }).build()
-                                transformer.start(Composition.Builder(sequences).build(), output.absolutePath)
+                                transformer.start(Composition.Builder(sequences).experimentalSetForceAudioTrack(true).build(), output.absolutePath)
                             }
                         } catch (error: Exception) {
                             exportingTimeline = false
