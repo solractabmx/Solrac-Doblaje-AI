@@ -1,1 +1,62 @@
-# Solrac-Doblaje-AI
+# Solrac Doblaje AI
+
+Estudio audiovisual de traducción y doblaje asistido por IA, con prioridad al procesamiento local.
+
+## Objetivo
+
+Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas y sincronizar el audio con la imagen. Los modelos se descargan por separado para que cada usuario controle el almacenamiento y el rendimiento.
+
+## Plataformas
+
+- **Android:** Kotlin, Jetpack Compose y motores nativos cuando sean necesarios.
+- **Web:** Next.js y TypeScript; Web Workers, WebAssembly y WebGPU cuando exista compatibilidad.
+- **Local-first:** el procesamiento principal está diseñado para ejecutarse en el dispositivo. Vercel aloja la interfaz web, no procesa los vídeos.
+
+## Estado
+
+**Fase 1 — Base multiplataforma**
+
+- [x] Estructura inicial del repositorio.
+- [x] Aplicación Android inicial con Jetpack Compose.
+- [x] Interfaz web inicial con Next.js.
+- [ ] Importación y reproducción de vídeo.
+- [ ] Administrador de modelos locales.
+- [ ] Integración de transcripción, traducción y TTS.
+- [ ] Análisis facial y sincronización labial.
+
+## Estructura
+
+```text
+android/  Aplicación Android
+web/      Interfaz web Next.js
+shared/   Contratos y formatos compartidos
+docs/     Arquitectura y documentación
+```
+
+## Desarrollo Android
+
+Abrir la carpeta `android` en Android Studio o CodeAssist y sincronizar Gradle. Se requiere JDK 17 y Android SDK 35.
+
+## Desarrollo web
+
+Requiere Node.js 20.9 o posterior:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+## Principios
+
+1. Procesamiento local como primera opción.
+2. Modelos descargables y administrables por el usuario.
+3. Los vídeos privados no se suben a servidores.
+4. Adaptar la calidad a la memoria y aceleración disponibles.
+5. Respetar las licencias de modelos, voces y contenido audiovisual.
+
+Español es el idioma principal; inglés está previsto como segundo idioma.
+
+## Licencia
+
+Pendiente de definir tras revisar las licencias de los componentes y modelos integrados.
