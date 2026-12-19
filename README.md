@@ -30,7 +30,11 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Reproducción sincronizada de segmentos de audio con el vídeo en la versión web.
 - [x] Recorte no destructivo de inicio y final de clips de audio en Android y web.
 - [x] Vista previa respetando los límites de recorte.
-- [ ] Mezcla y exportación final de varias pistas de audio y vídeo.
+- [x] Volumen independiente por clip y volumen del audio original.
+- [x] Previsualización simultánea de varias voces en Android y web.
+- [x] Mezcla y exportación local a WAV estéreo en la versión web.
+- [ ] Exportación de mezcla multipista en Android.
+- [ ] Exportación final de vídeo MP4 con audio mezclado.
 - [ ] Persistencia de archivos de audio y reapertura completa de proyectos.
 - [ ] Cortes y desplazamiento de clips de vídeo.
 - [ ] Guardado y reapertura completa de proyectos con todas sus pistas.
