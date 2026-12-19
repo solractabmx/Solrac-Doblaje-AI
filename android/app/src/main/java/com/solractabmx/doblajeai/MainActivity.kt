@@ -37,6 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.common.audio.ToInt16PcmAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -155,6 +162,7 @@ private fun HomeContent(onProjectSaved: () -> Unit) {
     var videoName by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<VideoInfo?>(null) }
     var savedMessage by remember { mutableStateOf<String?>(null) }
+    var originalVolume by remember(selectedVideo) { mutableFloatStateOf(1f) }
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -210,8 +218,8 @@ private fun HomeContent(onProjectSaved: () -> Unit) {
     }
 
     selectedVideo?.let { uri ->
-        VideoPreview(uri = uri)
-        TimelineEditor(durationMs = info?.durationMs ?: 0L)
+        VideoPreview(uri = uri, originalVolume = originalVolume, onOriginalVolumeChange = { originalVolume = it })
+        TimelineEditor(durationMs = info?.durationMs ?: 0L, videoUri = uri, originalVolume = originalVolume)
     }
 
     Text("Flujo de trabajo", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -255,8 +263,19 @@ private fun formatSrtTimestamp(seconds: Float): String {
     return "%02d:%02d:%02d,%03d".format(hours, minutes, wholeSeconds, millis)
 }
 
+@OptIn(UnstableApi::class)
+private fun createTimelineAudioEffects(volume: Float): Effects {
+    val channelMixer = ChannelMixingAudioProcessor()
+    for (channels in 1..6) {
+        channelMixer.putChannelMixingMatrix(
+            ChannelMixingMatrix.createForConstantPower(channels, 2).scaleBy(volume.coerceIn(0f, 1f))
+        )
+    }
+    return Effects(listOf(ToInt16PcmAudioProcessor(), channelMixer), emptyList())
+}
+
 @Composable
-private fun TimelineEditor(durationMs: Long) {
+private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Float) {
     val totalSeconds = (durationMs / 1000f).coerceAtLeast(1f)
     var playhead by remember(durationMs) { mutableFloatStateOf(0f) }
     val cues = remember(durationMs) { mutableStateListOf<SubtitleCue>() }
@@ -266,6 +285,8 @@ private fun TimelineEditor(durationMs: Long) {
     val context = LocalContext.current
     var pendingSrt by remember(durationMs) { mutableStateOf("") }
     var subtitleExportMessage by remember(durationMs) { mutableStateOf("") }
+    var exportingTimeline by remember(durationMs) { mutableStateOf(false) }
+    var timelineExportMessage by remember(durationMs) { mutableStateOf("") }
     val subtitleExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
         if (uri != null) {
             try {
@@ -386,6 +407,85 @@ private fun TimelineEditor(durationMs: Long) {
             }
             val subtitleBlocks = cues.map { (it.startSeconds / totalSeconds) to (it.endSeconds / totalSeconds) }
             TimelineTrack("Subtítulos", Color(0xFF76518F), subtitleBlocks)
+            Button(
+                onClick = {
+                    if (exportingTimeline) return@Button
+                    if (audioSegments.isEmpty()) {
+                        timelineExportMessage = "Importa al menos una pista de voz para crear la mezcla."
+                    } else {
+                        try {
+                            val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir
+                            if (!outputDir.exists()) outputDir.mkdirs()
+                            val output = File(outputDir, "solrac-doblaje-mezcla-${System.currentTimeMillis()}.mp4")
+                            val totalUs = (totalSeconds * 1_000_000L).toLong().coerceAtLeast(1L)
+                            val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(videoUri))
+                                .setEffects(createTimelineAudioEffects(originalVolume))
+                                .build()
+                            val sequences = mutableListOf(
+                                EditedMediaItemSequence.withAudioAndVideoFrom(listOf(videoItem))
+                            )
+                            audioSegments.forEach { segment ->
+                                val start = segment.startSeconds.coerceIn(0f, totalSeconds)
+                                val available = (totalSeconds - start).coerceAtLeast(0f)
+                                val clipDuration = (segment.trimEndSeconds - segment.trimStartSeconds)
+                                    .coerceAtLeast(0f).coerceAtMost(available)
+                                if (clipDuration >= 0.1f) {
+                                    val clipMedia = MediaItem.Builder()
+                                        .setUri(segment.uri)
+                                        .setClippingConfiguration(
+                                            MediaItem.ClippingConfiguration.Builder()
+                                                .setStartPositionMs((segment.trimStartSeconds * 1000f).toLong())
+                                                .setEndPositionMs(((segment.trimStartSeconds + clipDuration) * 1000f).toLong())
+                                                .build()
+                                        ).build()
+                                    val clip = EditedMediaItem.Builder(clipMedia)
+                                        .setEffects(createTimelineAudioEffects(segment.volume))
+                                        .build()
+                                    val gapBeforeUs = (start * 1_000_000f).toLong().coerceAtLeast(0L)
+                                    val gapAfterUs = ((totalSeconds - start - clipDuration) * 1_000_000f).toLong().coerceAtLeast(0L)
+                                    val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                                        .addGap(gapBeforeUs)
+                                        .addItem(clip)
+                                        .addGap(gapAfterUs)
+                                        .build()
+                                    sequences.add(sequence)
+                                }
+                            }
+                            if (sequences.size == 1) {
+                                timelineExportMessage = "No hay fragmentos de voz válidos dentro de la duración del vídeo."
+                            } else {
+                                exportingTimeline = true
+                                timelineExportMessage = "Preparando mezcla multipista y exportación MP4…"
+                                val transformer = Transformer.Builder(context)
+                                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                    .addListener(object : Transformer.Listener {
+                                        override fun onCompleted(composition: Composition, result: ExportResult) {
+                                            exportingTimeline = false
+                                            timelineExportMessage = "MP4 con voces mezcladas guardado en: " + output.absolutePath
+                                        }
+                                        override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+                                            exportingTimeline = false
+                                            output.delete()
+                                            timelineExportMessage = "Error al mezclar/exportar: " + (exception.message ?: "formato de audio no compatible")
+                                        }
+                                    }).build()
+                                transformer.start(Composition.Builder(sequences).build(), output.absolutePath)
+                            }
+                        } catch (error: Exception) {
+                            exportingTimeline = false
+                            timelineExportMessage = "No se pudo preparar la mezcla: " + (error.message ?: "error desconocido")
+                        }
+                    }
+                },
+                enabled = !exportingTimeline,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (exportingTimeline) "Mezclando voces…" else "Exportar MP4 con voces mezcladas") }
+            if (timelineExportMessage.isNotBlank()) {
+                Text(timelineExportMessage, color = if (timelineExportMessage.startsWith("Error") || timelineExportMessage.startsWith("No se pudo")) Color(0xFFFF8B8B) else Muted,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+
             Button(
                 onClick = {
                     val ordered = cues.sortedBy { it.startSeconds }
@@ -545,120 +645,6 @@ private fun ProjectsContent(projects: List<LocalProject>, onDelete: (String) -> 
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoPreview(uri: Uri) {
-    val context = LocalContext.current
-    var originalVolume by remember(uri) { mutableFloatStateOf(1f) }
-    var exporting by remember(uri) { mutableStateOf(false) }
-    var exportMessage by remember(uri) { mutableStateOf("") }
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            prepare()
-            playWhenReady = false
-        }
-    }
-    DisposableEffect(player) {
-        onDispose { player.pause(); player.release() }
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = AppSurface),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            Text("Vista previa", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text("Volumen del audio original: " + (originalVolume * 100).toInt() + "%", color = Muted)
-            Slider(value = originalVolume, onValueChange = {
-                originalVolume = it
-                player.volume = it
-            }, valueRange = 0f..1f)
-            Spacer(Modifier.height(8.dp))
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(210.dp),
-                factory = { viewContext ->
-                    PlayerView(viewContext).apply { this.player = player; useController = true }
-                },
-                update = { it.player = player }
-            )
-            Button(
-                onClick = {
-                    if (exporting) return@Button
-                    val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir
-                    if (!outputDir.exists()) outputDir.mkdirs()
-                    val output = File(outputDir, "solrac-doblaje-base-${System.currentTimeMillis()}.mp4")
-                    exporting = true
-                    exportMessage = "Preparando MP4 local…"
-                    val transformer = Transformer.Builder(context)
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
-                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                        .addListener(object : Transformer.Listener {
-                            override fun onCompleted(composition: Composition, result: ExportResult) {
-                                exporting = false
-                                exportMessage = "MP4 base guardado en: " + output.absolutePath +
-                                    ". Esta exportación conserva el audio original; todavía no integra las voces de la línea de tiempo ni subtítulos."
-                            }
-                            override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                                exporting = false
-                                output.delete()
-                                exportMessage = "Error al exportar MP4: " + (exception.message ?: "formato no compatible")
-                            }
-                        })
-                        .build()
-                    try {
-                        transformer.start(MediaItem.fromUri(uri), output.absolutePath)
-                    } catch (error: Exception) {
-                        exporting = false
-                        output.delete()
-                        exportMessage = "No se pudo iniciar la exportación: " + (error.message ?: "error desconocido")
-                    }
-                },
-                enabled = !exporting,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (exporting) "Exportando MP4…" else "Exportar vídeo base MP4")
-            }
-            if (exportMessage.isNotBlank()) {
-                Text(exportMessage, color = if (exportMessage.startsWith("Error") || exportMessage.startsWith("No se pudo")) Color(0xFFFF8B8B) else Muted,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-    val context = LocalContext.current
-    var originalVolume by remember(uri) { mutableFloatStateOf(1f) }
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            prepare()
-            playWhenReady = false
-        }
-    }
-    DisposableEffect(player) {
-        onDispose { player.pause(); player.release() }
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = AppSurface),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            Text("Vista previa", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text("Volumen del audio original: " + (originalVolume * 100).toInt() + "%", color = Muted)
-            Slider(value = originalVolume, onValueChange = {
-                originalVolume = it
-                player.volume = it
-            }, valueRange = 0f..1f)
-            Spacer(Modifier.height(8.dp))
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(210.dp),
-                factory = { viewContext ->
-                    PlayerView(viewContext).apply { this.player = player; useController = true }
-                },
-                update = { it.player = player }
-            )
-        }
-    }
-}
-
 private fun readAudioDuration(context: Context, uri: Uri): Float {
     val retriever = MediaMetadataRetriever()
     return try {
