@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 type SubtitleCue = { id: string; text: string; start: number; end: number };
-type AudioClip = { id: string; name: string; url: string; duration: number; start: number; trimStart: number; trimEnd: number };
+type AudioClip = { id: string; name: string; url: string; duration: number; start: number; trimStart: number; trimEnd: number; volume: number };
 
 type SavedProject = {
   id: string;
@@ -75,6 +75,8 @@ export default function HomePage() {
   const [playhead, setPlayhead] = useState(0);
   const [subtitles, setSubtitles] = useState<SubtitleCue[]>([]);
   const [audioClips, setAudioClips] = useState<AudioClip[]>([]);
+  const [originalVolume, setOriginalVolume] = useState(1);
+  const [isExportingMix, setIsExportingMix] = useState(false);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
 
   useEffect(() => {
@@ -106,6 +108,7 @@ export default function HomePage() {
       const localTime = time - clip.start;
       const sourceTime = clip.trimStart + localTime;
       const usableDuration = clip.trimEnd - clip.trimStart;
+      element.volume = clip.volume;
       if (playing && localTime >= 0 && localTime < usableDuration) {
         if (Math.abs(element.currentTime - sourceTime) > 0.35) element.currentTime = sourceTime;
         if (element.paused) void element.play().catch(() => undefined);
@@ -129,6 +132,7 @@ export default function HomePage() {
           start: playhead,
           trimStart: 0,
           trimEnd: Number.isFinite(probe.duration) ? probe.duration : 0,
+          volume: 1,
         };
         setAudioClips((items) => [...items, clip]);
         probe.src = "";
@@ -149,7 +153,7 @@ export default function HomePage() {
       height: dimensions.height,
       savedAt: Date.now(),
       subtitles,
-      audioClips: audioClips.map(({ name, duration, start, trimStart, trimEnd }) => ({ name, duration, start, trimStart, trimEnd })),
+      audioClips: audioClips.map(({ name, duration, start, trimStart, trimEnd, volume }) => ({ name, duration, start, trimStart, trimEnd, volume })),
     };
     const next = [project, ...projects.filter((item) => item.id !== project.id)];
     setProjects(next);
