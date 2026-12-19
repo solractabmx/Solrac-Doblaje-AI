@@ -141,6 +141,88 @@ export default function HomePage() {
     });
   }
 
+
+  async function exportAudioMix() {
+    if (isExportingMix) return;
+    setIsExportingMix(true);
+    setNotice("Preparando mezcla local…");
+    try {
+      const sampleRate = 44100;
+      const mixDuration = Math.max(duration, ...audioClips.map((clip) => clip.start + clip.trimEnd - clip.trimStart), 0.1);
+      const offline = new OfflineAudioContext(2, Math.ceil(mixDuration * sampleRate), sampleRate);
+      const decodeContext = new AudioContext();
+      const tracks: { buffer: AudioBuffer; start: number; trimStart: number; trimEnd: number; volume: number }[] = [];
+
+      for (const clip of audioClips) {
+        const response = await fetch(clip.url);
+        const buffer = await decodeContext.decodeAudioData(await response.arrayBuffer());
+        tracks.push({ buffer, start: clip.start, trimStart: clip.trimStart, trimEnd: clip.trimEnd, volume: clip.volume });
+      }
+
+      if (video) {
+        try {
+          const buffer = await decodeContext.decodeAudioData(await video.arrayBuffer());
+          tracks.push({ buffer, start: 0, trimStart: 0, trimEnd: Math.min(buffer.duration, mixDuration), volume: originalVolume });
+        } catch {
+          setNotice("No se pudo extraer el audio original; se exportarán las voces importadas.");
+        }
+      }
+
+      tracks.forEach((track) => {
+        const source = offline.createBufferSource();
+        const gain = offline.createGain();
+        source.buffer = track.buffer;
+        gain.gain.value = track.volume;
+        source.connect(gain);
+        gain.connect(offline.destination);
+        const end = Math.min(track.trimEnd, track.buffer.duration);
+        if (end > track.trimStart) source.start(track.start, track.trimStart, end - track.trimStart);
+      });
+
+      const rendered = await offline.startRendering();
+      const wav = new ArrayBuffer(44 + rendered.length * 4);
+      const view = new DataView(wav);
+      const writeText = (offset: number, value: string) => {
+        for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+      };
+      writeText(0, "RIFF");
+      view.setUint32(4, 36 + rendered.length * 4, true);
+      writeText(8, "WAVE");
+      writeText(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 2, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 4, true);
+      view.setUint16(32, 4, true);
+      view.setUint16(34, 16, true);
+      writeText(36, "data");
+      view.setUint32(40, rendered.length * 4, true);
+      const left = rendered.getChannelData(0);
+      const right = rendered.getChannelData(1);
+      let offset = 44;
+      for (let i = 0; i < rendered.length; i++) {
+        for (const sampleValue of [left[i], right[i]]) {
+          const sample = Math.max(-1, Math.min(1, sampleValue));
+          view.setInt16(offset, sample < 0 ? sample * 32768 : sample * 32767, true);
+          offset += 2;
+        }
+      }
+      const url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "solrac-doblaje-mezcla.wav";
+      link.click();
+      URL.revokeObjectURL(url);
+      await decodeContext.close();
+      setNotice("Mezcla WAV exportada correctamente.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "No se pudo exportar la mezcla.");
+    } finally {
+      setIsExportingMix(false);
+    }
+  }
+
   function saveProject() {
     if (!video) return;
     const project: SavedProject = {
