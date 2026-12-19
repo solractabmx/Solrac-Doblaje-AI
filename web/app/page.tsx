@@ -303,6 +303,7 @@ export default function HomePage() {
             src={previewUrl}
             controls
             playsInline
+            onVolumeChange={(event) => setOriginalVolume(event.currentTarget.volume)}
             onTimeUpdate={(event) => {
               const time = event.currentTarget.currentTime;
               setPlayhead(time);
@@ -380,6 +381,24 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+            <div className="audio-mixer">
+              <div className="subtitle-editor-heading">
+                <h3>Mezclador de audio</h3>
+                <button className="primary" type="button" onClick={() => void exportAudioMix()} disabled={isExportingMix || (!audioClips.length && !video)}>
+                  {isExportingMix ? "Mezclando…" : "Exportar mezcla WAV"}
+                </button>
+              </div>
+              <label className="mixer-volume">
+                Volumen del audio original · {Math.round(originalVolume * 100)}%
+                <input type="range" min={0} max={1} step={0.01} value={originalVolume}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    setOriginalVolume(value);
+                    if (videoElement.current) videoElement.current.volume = value;
+                  }} />
+              </label>
+              <p className="privacy-note">La mezcla se procesa localmente en el navegador. Exporta un WAV estéreo sin subir tus archivos.</p>
+            </div>
             <div className="audio-editor">
               <div className="subtitle-editor-heading">
                 <h3>Segmentos de audio y voces</h3>
@@ -399,6 +418,16 @@ export default function HomePage() {
                     <strong>{clip.name}</strong>
                     <span>{formatClock(clip.trimEnd - clip.trimStart)} / {formatClock(clip.duration)}</span>
                   </div>
+                  <label className="mixer-volume">
+                    Volumen de este segmento · {Math.round(clip.volume * 100)}%
+                    <input type="range" min={0} max={1} step={0.01} value={clip.volume}
+                      onChange={(event) => {
+                        const value = Number(event.target.value);
+                        setAudioClips((items) => items.map((item) => item.id === clip.id ? { ...item, volume: value } : item));
+                        const audio = audioRefs.current[clip.id];
+                        if (audio) audio.volume = value;
+                      }} />
+                  </label>
                   <div className="audio-trim-controls">
                     <label>Recorte inicial · {clip.trimStart.toFixed(2)} s
                       <input type="range" min={0} max={Math.max(0, clip.trimEnd - 0.1)} step={0.05}
