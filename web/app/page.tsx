@@ -77,6 +77,7 @@ export default function HomePage() {
   const [audioClips, setAudioClips] = useState<AudioClip[]>([]);
   const [originalVolume, setOriginalVolume] = useState(1);
   const [isExportingMix, setIsExportingMix] = useState(false);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
 
   useEffect(() => {
@@ -229,6 +230,166 @@ export default function HomePage() {
         await decodeContext.close().catch(() => undefined);
       }
       setIsExportingMix(false);
+    }
+  }
+
+  async function exportVideoFile() {
+    const element = videoElement.current;
+    if (!element || !video || !duration) {
+      setNotice("Selecciona un vídeo válido antes de exportar.");
+      return;
+    }
+    if (duration > 5 * 60) {
+      setNotice("La exportación de vídeo local está limitada a 5 minutos para controlar memoria y tiempo de procesamiento.");
+      return;
+    }
+    const capture = element as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream };
+    const captureVideo = capture.captureStream ?? capture.mozCaptureStream;
+    if (!captureVideo || typeof MediaRecorder === "undefined") {
+      setNotice("Este navegador no admite la captura local necesaria para exportar vídeo.");
+      return;
+    }
+
+    setIsExportingVideo(true);
+    setNotice("Preparando exportación audiovisual local…");
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(2, element.videoWidth || dimensions.width || 1280);
+    canvas.height = Math.max(2, element.videoHeight || dimensions.height || 720);
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setIsExportingVideo(false);
+      setNotice("No se pudo iniciar el lienzo de exportación.");
+      return;
+    }
+
+    const audioContext = new AudioContext();
+    const destination = audioContext.createMediaStreamDestination();
+    const canvasStream = canvas.captureStream(30);
+    const combined = new MediaStream([
+      ...canvasStream.getVideoTracks(),
+      ...destination.stream.getAudioTracks(),
+    ]);
+    const clipElements: HTMLAudioElement[] = [];
+    const clipTimers: number[] = [];
+    let animationFrame = 0;
+    let recorder: MediaRecorder | null = null;
+    const previousTime = element.currentTime;
+    const previousMuted = element.muted;
+    const wasPlaying = !element.paused;
+    const previousVolume = element.volume;
+    const drawFrame = () => {
+      if (element.readyState >= 2) {
+        context.drawImage(element, 0, 0, canvas.width, canvas.height);
+        const visible = subtitles.filter((cue) => element.currentTime >= cue.start && element.currentTime <= cue.end && cue.text.trim());
+        if (visible.length) {
+          const cue = visible[0];
+          const fontSize = Math.max(18, Math.round(canvas.width * 0.035));
+          context.font = `600 ${fontSize}px Arial`;
+          context.textAlign = "center";
+          context.textBaseline = "bottom";
+          const lines = cue.text.match(/.{1,52}(?:\\s|$)/g) ?? [cue.text];
+          const lineHeight = fontSize * 1.25;
+          const totalHeight = lines.length * lineHeight;
+          context.fillStyle = "rgba(0,0,0,0.72)";
+          context.fillRect(0, canvas.height - totalHeight - fontSize * 1.2, canvas.width, totalHeight + fontSize * 1.2);
+          context.fillStyle = "#ffffff";
+          lines.forEach((line, index) => context.fillText(line.trim(), canvas.width / 2, canvas.height - fontSize * 0.55 - (lines.length - index - 1) * lineHeight, canvas.width * 0.9));
+        }
+      }
+      animationFrame = requestAnimationFrame(drawFrame);
+    };
+
+    try {
+      const videoStream = captureVideo.call(element);
+      const videoAudioTracks = videoStream.getAudioTracks();
+      if (videoAudioTracks.length) {
+        const source = audioContext.createMediaStreamSource(new MediaStream(videoAudioTracks));
+        source.connect(destination);
+      }
+      for (const clip of audioClips) {
+        const audio = new Audio(clip.url);
+        audio.preload = "auto";
+        audio.volume = 1;
+        const source = audioContext.createMediaElementSource(audio);
+        const gain = audioContext.createGain();
+        gain.gain.value = clip.volume;
+        source.connect(gain);
+        gain.connect(destination);
+        audio.currentTime = clip.trimStart;
+        clipElements.push(audio);
+      }
+
+      const mp4Type = "video/mp4;codecs=avc1.42E01E,mp4a.40.2";
+      const webmType = "video/webm;codecs=vp9,opus";
+      const mimeType = MediaRecorder.isTypeSupported(mp4Type) ? mp4Type
+        : MediaRecorder.isTypeSupported(webmType) ? webmType
+        : MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "";
+      if (!mimeType) throw new Error("No hay un formato MP4 o WebM compatible con MediaRecorder en este navegador.");
+
+      const chunks: BlobPart[] = [];
+      recorder = new MediaRecorder(combined, mimeType ? { mimeType } : undefined);
+      const recording = new Promise<Blob>((resolve, reject) => {
+        recorder!.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+        recorder!.onstop = () => resolve(new Blob(chunks, { type: recorder!.mimeType || "video/webm" }));
+        recorder!.onerror = () => reject(new Error("Falló la grabación del vídeo."));
+      });
+
+      element.pause();
+      element.currentTime = 0;
+      element.muted = true;
+      await audioContext.resume();
+      await new Promise<void>((resolve) => {
+        if (element.readyState >= 2) resolve();
+        else element.addEventListener("canplay", () => resolve(), { once: true });
+      });
+      drawFrame();
+      recorder.start(250);
+      await element.play();
+      clipElements.forEach((audio, index) => {
+        const clip = audioClips[index];
+        const timer = window.setTimeout(() => {
+          audio.currentTime = clip.trimStart;
+          void audio.play().catch(() => undefined);
+          const remaining = Math.max(0, clip.trimEnd - clip.trimStart);
+          window.setTimeout(() => audio.pause(), remaining * 1000);
+        }, clip.start * 1000);
+        clipTimers.push(timer);
+      });
+
+      await new Promise<void>((resolve) => {
+        const finish = () => resolve();
+        if (element.ended) finish();
+        else element.addEventListener("ended", finish, { once: true });
+        window.setTimeout(finish, Math.max(duration, ...audioClips.map((clip) => clip.start + clip.trimEnd - clip.trimStart)) * 1000 + 300);
+      });
+      if (recorder.state !== "inactive") recorder.stop();
+      const blob = await recording;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const extension = blob.type.includes("mp4") ? "mp4" : "webm";
+      link.download = `solrac-doblaje-exportacion.${extension}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setNotice(extension === "mp4"
+        ? "Vídeo MP4 exportado localmente con audio y subtítulos."
+        : "Vídeo WebM exportado localmente con audio y subtítulos. Este navegador no ofrece codificación MP4.");
+    } catch (error) {
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      setNotice(error instanceof Error ? error.message : "No se pudo exportar el vídeo.");
+    } finally {
+      cancelAnimationFrame(animationFrame);
+      clipTimers.forEach((timer) => window.clearTimeout(timer));
+      clipElements.forEach((audio) => { audio.pause(); audio.src = ""; });
+      element.pause();
+      element.muted = previousMuted;
+      element.volume = previousVolume;
+      element.currentTime = Math.min(previousTime, duration);
+      if (wasPlaying) void element.play().catch(() => undefined);
+      canvasStream.getTracks().forEach((track) => track.stop());
+      combined.getTracks().forEach((track) => track.stop());
+      await audioContext.close().catch(() => undefined);
+      setIsExportingVideo(false);
     }
   }
 
@@ -393,6 +554,9 @@ export default function HomePage() {
             <div className="audio-mixer">
               <div className="subtitle-editor-heading">
                 <h3>Mezclador de audio</h3>
+                <button className="primary" type="button" onClick={() => void exportVideoFile()} disabled={isExportingVideo || !video}>
+                  {isExportingVideo ? "Exportando vídeo…" : "Exportar vídeo MP4 / WebM"}
+                </button>
                 <button className="primary" type="button" onClick={() => void exportAudioMix()} disabled={isExportingMix || (!audioClips.length && !video)}>
                   {isExportingMix ? "Mezclando…" : "Exportar mezcla WAV"}
                 </button>
