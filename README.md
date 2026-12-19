@@ -38,7 +38,8 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [ ] Exportación de mezcla multipista en Android.
 - [x] Exportación local de vídeo desde navegador con subtítulos dibujados y mezcla de voces; usa MP4 si MediaRecorder lo admite y WebM como alternativa.
 - [x] Exportación Android de vídeo base MP4 mediante Media3 Transformer, guardada en la carpeta privada Movies de la app.
-- [ ] Integrar las voces multipista y subtítulos en el MP4 final Android.
+- [x] Exportación de subtítulos Android como archivo SRT independiente.
+- [ ] Integrar las voces multipista y subtítulos incrustados en el MP4 final Android.
 - [ ] Exportación final MP4 acelerada y configurable en web con compatibilidad entre navegadores.
 - [ ] Persistencia de archivos de audio y reapertura completa de proyectos.
 - [ ] Cortes y desplazamiento de clips de vídeo.
@@ -52,6 +53,7 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 
 - En web, la exportación reproduce el vídeo local en tiempo real, captura el audio original y mezcla los clips en sus posiciones; los subtítulos se dibujan sobre la imagen. El formato depende de MediaRecorder del navegador: MP4 cuando está disponible, de lo contrario WebM. Por ahora está limitada a 5 minutos.
 - En Android, Media3 Transformer genera un MP4 base con el vídeo y su audio original. Se guarda en el directorio privado de películas de la aplicación. Aún no mezcla los clips de voz de la línea de tiempo ni incrusta subtítulos.
+- En Android, los subtítulos editados también pueden guardarse como archivo SRT mediante el selector de documentos. El SRT es un archivo independiente; todavía no se incrusta en el MP4.
 - Ninguna de estas exportaciones sube archivos a Vercel o a un servidor remoto.
 
 ## Estructura
