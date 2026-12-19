@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+type SubtitleCue = { id: string; text: string; start: number; end: number };
+
 type SavedProject = {
   id: string;
   name: string;
@@ -11,6 +13,7 @@ type SavedProject = {
   width: number;
   height: number;
   savedAt: number;
+  subtitles?: SubtitleCue[];
 };
 
 function formatClock(seconds: number) {
@@ -58,6 +61,7 @@ export default function HomePage() {
   const [notice, setNotice] = useState("");
   const videoElement = useRef<HTMLVideoElement>(null);
   const [playhead, setPlayhead] = useState(0);
+  const [subtitles, setSubtitles] = useState<SubtitleCue[]>([]);
 
   useEffect(() => {
     try {
@@ -92,6 +96,7 @@ export default function HomePage() {
       width: dimensions.width,
       height: dimensions.height,
       savedAt: Date.now(),
+      subtitles,
     };
     const next = [project, ...projects.filter((item) => item.id !== project.id)];
     setProjects(next);
@@ -201,10 +206,88 @@ export default function HomePage() {
               <TimelineTrack title="Vídeo" tone="video" blocks={[{ start: 0, width: 100 }]} />
               <TimelineTrack title="Audio original" tone="original" blocks={[{ start: 0, width: 100 }]} />
               <TimelineTrack title="Voces dobladas" tone="voice" blocks={[{ start: 12, width: 22 }, { start: 40, width: 24 }, { start: 70, width: 20 }]} />
-              <TimelineTrack title="Subtítulos" tone="subtitles" blocks={[{ start: 8, width: 18 }, { start: 31, width: 20 }, { start: 58, width: 25 }]} />
+              <div className="track-row">
+                <span className="track-title">Subtítulos</span>
+                <div className="track-lane">
+                  {subtitles.map((cue) => (
+                    <button
+                      className="track-block track-subtitles"
+                      key={cue.id}
+                      type="button"
+                      title={cue.text || "Subtítulo sin texto"}
+                      style={{
+                        left: (duration > 0 ? (cue.start / duration) * 100 : 0) + "%",
+                        width: (duration > 0 ? Math.max(1, ((cue.end - cue.start) / duration) * 100) : 8) + "%",
+                      }}
+                      onClick={() => {
+                        setPlayhead(cue.start);
+                        if (videoElement.current) videoElement.current.currentTime = cue.start;
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="subtitle-editor">
+              <div className="subtitle-editor-heading">
+                <h3>Editor de subtítulos</h3>
+                <button
+                  className="clear-button"
+                  type="button"
+                  onClick={() => {
+                    const start = Math.max(0, Math.min(playhead, Math.max(0, duration - 1)));
+                    const end = Math.min(duration || start + 3, start + 3);
+                    setSubtitles((items) => [...items, {
+                      id: "cue-" + Date.now() + "-" + items.length,
+                      text: "",
+                      start,
+                      end: Math.max(start + 0.1, end),
+                    }]);
+                  }}
+                >
+                  + Añadir subtítulo
+                </button>
+              </div>
+              {subtitles.length === 0 ? (
+                <p className="privacy-note">Coloca el cabezal donde debe comenzar el diálogo y añade un subtítulo.</p>
+              ) : subtitles.map((cue) => (
+                <div className="subtitle-cue" key={cue.id}>
+                  <textarea
+                    value={cue.text}
+                    placeholder="Escribe aquí el diálogo..."
+                    rows={2}
+                    onChange={(event) => setSubtitles((items) => items.map((item) =>
+                      item.id === cue.id ? { ...item, text: event.target.value } : item
+                    ))}
+                  />
+                  <div className="cue-times">
+                    <label>Inicio (s)
+                      <input type="number" min={0} max={duration || undefined} step={0.1}
+                        value={cue.start}
+                        onChange={(event) => {
+                          const value = Math.max(0, Math.min(Number(event.target.value) || 0, cue.end - 0.1));
+                          setSubtitles((items) => items.map((item) => item.id === cue.id ? { ...item, start: value } : item));
+                        }} />
+                    </label>
+                    <label>Final (s)
+                      <input type="number" min={cue.start + 0.1} max={duration || undefined} step={0.1}
+                        value={cue.end}
+                        onChange={(event) => {
+                          const value = Math.max(cue.start + 0.1, Math.min(Number(event.target.value) || cue.start + 0.1, duration || Number.MAX_SAFE_INTEGER));
+                          setSubtitles((items) => items.map((item) => item.id === cue.id ? { ...item, end: value } : item));
+                        }} />
+                    </label>
+                    <button className="clear-button" type="button" onClick={() => setSubtitles((items) => items.filter((item) => item.id !== cue.id))}>Eliminar</button>
+                    <button className="clear-button" type="button" onClick={() => {
+                      setPlayhead(cue.start);
+                      if (videoElement.current) videoElement.current.currentTime = cue.start;
+                    }}>Ir al inicio</button>
+                  </div>
+                </div>
+              ))}
             </div>
             <p className="privacy-note">
-              Los bloques de doblaje y subtítulos son marcadores de muestra. El control de posición ya mueve el vídeo; la edición de segmentos llegará en la siguiente fase.
+              Los subtítulos ya se pueden crear, editar y ubicar en el tiempo. Las pistas de doblaje todavía esperan sus archivos de audio.
             </p>
           </section>
           <button className="primary" type="button" onClick={saveProject}>Guardar proyecto</button>
