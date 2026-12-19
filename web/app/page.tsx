@@ -248,9 +248,9 @@ export default function HomePage() {
                     onClick={() => {
                       const sorted = [...subtitles].sort((a, b) => a.start - b.start);
                       const srt = sorted.map((cue, index) =>
-                        (index + 1) + "\\n" + toSrtTime(cue.start) + " --> " + toSrtTime(cue.end)
-                        + "\\n" + cue.text + "\\n"
-                      ).join("\\n");
+                        (index + 1) + "\n" + toSrtTime(cue.start) + " --> " + toSrtTime(cue.end)
+                        + "\n" + cue.text + "\n"
+                      ).join("\n");
                       const blob = new Blob([srt], { type: "text/srt;charset=utf-8" });
                       const url = URL.createObjectURL(blob);
                       const anchor = document.createElement("a");
