@@ -226,11 +226,37 @@ private data class SubtitleCue(
     val endSeconds: Float
 )
 
+private data class AudioSegment(
+    val id: Int,
+    val name: String,
+    val uri: Uri,
+    val durationSeconds: Float,
+    val startSeconds: Float
+)
+
 @Composable
 private fun TimelineEditor(durationMs: Long) {
     val totalSeconds = (durationMs / 1000f).coerceAtLeast(1f)
     var playhead by remember(durationMs) { mutableFloatStateOf(0f) }
     val cues = remember(durationMs) { mutableStateListOf<SubtitleCue>() }
+    val audioSegments = remember(durationMs) { mutableStateListOf<AudioSegment>() }
+    var nextAudioId by remember(durationMs) { mutableIntStateOf(1) }
+    var playingAudioId by remember { mutableIntStateOf(-1) }
+    val context = LocalContext.current
+    val audioPlayer = remember(context) { ExoPlayer.Builder(context).build() }
+    DisposableEffect(audioPlayer) { onDispose { audioPlayer.release() } }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) { }
+            val name = queryDisplayName(context, uri) ?: "Audio importado"
+            val length = readAudioDuration(context, uri).coerceAtLeast(0.1f)
+            audioSegments.add(AudioSegment(nextAudioId++, name, uri, length, playhead.coerceIn(0f, totalSeconds)))
+        }
+    }
     var nextId by remember(durationMs) { mutableIntStateOf(1) }
 
     Card(
@@ -253,7 +279,54 @@ private fun TimelineEditor(durationMs: Long) {
             Text("Pistas de edición", color = Color.White, fontWeight = FontWeight.SemiBold)
             TimelineTrack("Vídeo", Color(0xFF6257A5), listOf(0f to 1f))
             TimelineTrack("Audio original", Color(0xFF267F83), listOf(0f to 1f))
-            TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), emptyList())
+            val audioBlocks = audioSegments.map {
+                (it.startSeconds / totalSeconds) to ((it.startSeconds + it.durationSeconds).coerceAtMost(totalSeconds) / totalSeconds)
+            }
+            TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), audioBlocks)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Segmentos de audio", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Button(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
+                    Icon(Icons.Default.AudioFile, contentDescription = null)
+                    Text("  Importar audio")
+                }
+            }
+            if (audioSegments.isEmpty()) {
+                Text("Importa una pista de voz o audio para colocarla en la línea de tiempo.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            audioSegments.forEachIndexed { index, segment ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF20283A))) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(segment.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Duración: " + "%.1f".format(segment.durationSeconds) + " s", color = Muted)
+                        Text("Inicio en proyecto: " + "%.1f".format(segment.startSeconds) + " s", color = Muted)
+                        Slider(
+                            value = segment.startSeconds.coerceIn(0f, (totalSeconds - 0.1f).coerceAtLeast(0f)),
+                            onValueChange = { value -> audioSegments[index] = segment.copy(startSeconds = value) },
+                            valueRange = 0f..(totalSeconds - 0.1f).coerceAtLeast(0f)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = {
+                                if (playingAudioId == segment.id) {
+                                    audioPlayer.pause()
+                                    playingAudioId = -1
+                                } else {
+                                    audioPlayer.setMediaItem(MediaItem.fromUri(segment.uri))
+                                    audioPlayer.prepare()
+                                    audioPlayer.play()
+                                    playingAudioId = segment.id
+                                }
+                            }) {
+                                Icon(if (playingAudioId == segment.id) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                                Text(if (playingAudioId == segment.id) " Pausar" else " Escuchar")
+                            }
+                            TextButton(onClick = {
+                                if (playingAudioId == segment.id) { audioPlayer.stop(); playingAudioId = -1 }
+                                audioSegments.removeAt(index)
+                            }) { Text("Eliminar", color = Color(0xFFFF8B8B)) }
+                        }
+                    }
+                }
+            }
             val subtitleBlocks = cues.map { (it.startSeconds / totalSeconds) to (it.endSeconds / totalSeconds) }
             TimelineTrack("Subtítulos", Color(0xFF76518F), subtitleBlocks)
 
@@ -308,7 +381,7 @@ private fun TimelineEditor(durationMs: Long) {
                 }
             }
             Text(
-                "Los subtítulos se editan en esta sesión. El guardado permanente de pistas se integrará con el formato de proyecto.",
+                "Los clips de audio se pueden importar, escuchar, mover y eliminar. El recorte fino y el guardado completo de pistas se añadirán después.",
                 color = Muted, style = MaterialTheme.typography.bodySmall
             )
         }
@@ -423,6 +496,18 @@ private fun VideoPreview(uri: Uri) {
                 update = { it.player = player }
             )
         }
+    }
+}
+
+private fun readAudioDuration(context: Context, uri: Uri): Float {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000f
+    } catch (_: Exception) {
+        0f
+    } finally {
+        try { retriever.release() } catch (_: Exception) { }
     }
 }
 
