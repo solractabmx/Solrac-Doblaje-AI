@@ -429,7 +429,7 @@ private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Floa
                                 .setEffects(createTimelineAudioEffects(originalVolume))
                                 .build()
                             val sequences = mutableListOf(
-                                EditedMediaItemSequence.withAudioAndVideoFrom(listOf(videoItem))
+                                EditedMediaItemSequence.Builder().addItem(videoItem).build()
                             )
                             audioSegments.forEach { segment ->
                                 val start = segment.startSeconds.coerceIn(0f, totalSeconds)
