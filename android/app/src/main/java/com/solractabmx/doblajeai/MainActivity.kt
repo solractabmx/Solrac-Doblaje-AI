@@ -265,9 +265,18 @@ private fun formatSrtTimestamp(seconds: Float): String {
 @OptIn(UnstableApi::class)
 private fun createTimelineAudioEffects(volume: Float): Effects {
     val channelMixer = ChannelMixingAudioProcessor()
-    for (channels in 1..6) {
+    val gain = volume.coerceIn(0f, 1f)
+    val stereoMatrices = mapOf(
+        1 to floatArrayOf(1f, 1f),
+        2 to floatArrayOf(1f, 0f, 0f, 1f),
+        3 to floatArrayOf(1f, 0f, 0f, 1f, 0.7071f, 0.7071f),
+        4 to floatArrayOf(1f, 0f, 0f, 1f, 0.7071f, 0f, 0f, 0.7071f),
+        5 to floatArrayOf(1f, 0f, 0f, 1f, 0.7071f, 0.7071f, 0.5f, 0f, 0f, 0.5f),
+        6 to floatArrayOf(1f, 0f, 0f, 1f, 0.7071f, 0.7071f, 0f, 0f, 0.5f, 0f, 0f, 0.5f)
+    )
+    stereoMatrices.forEach { (channels, coefficients) ->
         channelMixer.putChannelMixingMatrix(
-            ChannelMixingMatrix.createForConstantPower(channels, 2).scaleBy(volume.coerceIn(0f, 1f))
+            ChannelMixingMatrix(channels, 2, coefficients).scaleBy(gain)
         )
     }
     return Effects(listOf(ToInt16PcmAudioProcessor(), channelMixer), emptyList())
