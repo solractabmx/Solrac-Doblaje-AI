@@ -282,6 +282,7 @@ private fun createTimelineAudioEffects(volume: Float): Effects {
     return Effects(listOf(ToInt16PcmAudioProcessor(), channelMixer), emptyList())
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Float) {
     val totalSeconds = (durationMs / 1000f).coerceAtLeast(1f)
