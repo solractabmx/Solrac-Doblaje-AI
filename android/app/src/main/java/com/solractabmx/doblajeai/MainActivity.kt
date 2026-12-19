@@ -417,7 +417,6 @@ private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Floa
                             val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir
                             if (!outputDir.exists()) outputDir.mkdirs()
                             val output = File(outputDir, "solrac-doblaje-mezcla-${System.currentTimeMillis()}.mp4")
-                            val totalUs = (totalSeconds * 1_000_000L).toLong().coerceAtLeast(1L)
                             val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(videoUri))
                                 .setEffects(createTimelineAudioEffects(originalVolume))
                                 .build()
@@ -444,6 +443,7 @@ private fun TimelineEditor(durationMs: Long, videoUri: Uri, originalVolume: Floa
                                     val gapBeforeUs = (start * 1_000_000f).toLong().coerceAtLeast(0L)
                                     val gapAfterUs = ((totalSeconds - start - clipDuration) * 1_000_000f).toLong().coerceAtLeast(0L)
                                     val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                                        .experimentalSetForceAudioTrack(true)
                                         .addGap(gapBeforeUs)
                                         .addItem(clip)
                                         .addGap(gapAfterUs)
