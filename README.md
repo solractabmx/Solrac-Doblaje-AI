@@ -26,7 +26,11 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Control de posición sincronizado con la reproducción en la versión web.
 - [x] Creación, edición y eliminación de subtítulos con tiempos de inicio y final en Android y web (sesión actual).
 - [x] Exportación local de subtítulos a formato SRT desde la web.
-- [ ] Cortes y desplazamiento de clips de vídeo/audio.
+- [x] Importación de audio, colocación y movimiento de segmentos en Android y web (sesión actual).
+- [x] Reproducción sincronizada de segmentos de audio con el vídeo en la versión web.
+- [ ] Recorte de audio por puntos de entrada y salida.
+- [ ] Persistencia de archivos de audio y reapertura completa de proyectos.
+- [ ] Cortes y desplazamiento de clips de vídeo.
 - [ ] Guardado y reapertura completa de proyectos con todas sus pistas.
 - [ ] Administrador de modelos locales.
 - [ ] Integración de transcripción, traducción y TTS.
