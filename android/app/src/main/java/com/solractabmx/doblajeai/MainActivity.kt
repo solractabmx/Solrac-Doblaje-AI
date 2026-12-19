@@ -233,7 +233,8 @@ private data class AudioSegment(
     val durationSeconds: Float,
     val startSeconds: Float,
     val trimStartSeconds: Float = 0f,
-    val trimEndSeconds: Float = durationSeconds
+    val trimEndSeconds: Float = durationSeconds,
+    val volume: Float = 1f
 )
 
 @Composable
@@ -243,10 +244,10 @@ private fun TimelineEditor(durationMs: Long) {
     val cues = remember(durationMs) { mutableStateListOf<SubtitleCue>() }
     val audioSegments = remember(durationMs) { mutableStateListOf<AudioSegment>() }
     var nextAudioId by remember(durationMs) { mutableIntStateOf(1) }
-    var playingAudioId by remember { mutableIntStateOf(-1) }
+    val playingAudioIds = remember { mutableStateListOf<Int>() }
     val context = LocalContext.current
-    val audioPlayer = remember(context) { ExoPlayer.Builder(context).build() }
-    DisposableEffect(audioPlayer) { onDispose { audioPlayer.release() } }
+    val segmentPlayers = remember(context) { mutableMapOf<Int, ExoPlayer>() }
+    DisposableEffect(segmentPlayers) { onDispose { segmentPlayers.values.forEach { it.release() }; segmentPlayers.clear() } }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -305,6 +306,11 @@ private fun TimelineEditor(durationMs: Long) {
                         Text("Recorte final: " + "%.1f".format(segment.trimEndSeconds) + " s", color = Muted)
                         Slider(value = segment.trimEndSeconds.coerceIn((segment.trimStartSeconds + 0.1f).coerceAtMost(segment.durationSeconds), segment.durationSeconds), onValueChange = { value -> audioSegments[index] = segment.copy(trimEndSeconds = value.coerceAtLeast(segment.trimStartSeconds + 0.1f)) }, valueRange = (segment.trimStartSeconds + 0.1f).coerceAtMost(segment.durationSeconds)..segment.durationSeconds)
                         Text("Duración del fragmento: " + "%.1f".format(segment.trimEndSeconds - segment.trimStartSeconds) + " s", color = Color(0xFF54D6C8))
+                        Text("Volumen: " + (segment.volume * 100).toInt() + "%", color = Muted)
+                        Slider(value = segment.volume, onValueChange = { value ->
+                            audioSegments[index] = segment.copy(volume = value)
+                            segmentPlayers[segment.id]?.volume = value
+                        }, valueRange = 0f..1f)
                         Text("Inicio en proyecto: " + "%.1f".format(segment.startSeconds) + " s", color = Muted)
                         Slider(
                             value = segment.startSeconds.coerceIn(0f, (totalSeconds - 0.1f).coerceAtLeast(0f)),
