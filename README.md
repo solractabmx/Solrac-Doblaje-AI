@@ -33,6 +33,8 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Volumen independiente por clip y volumen del audio original.
 - [x] Previsualización simultánea de varias voces en Android y web.
 - [x] Mezcla y exportación local a WAV estéreo en la versión web.
+- [x] Protección de exportación web ante mezclas mayores de 15 minutos para reducir riesgo de agotamiento de memoria.
+- [x] Liberación de reproductores de vista previa Android al cambiar de proyecto o duración de vídeo.
 - [ ] Exportación de mezcla multipista en Android.
 - [ ] Exportación final de vídeo MP4 con audio mezclado.
 - [ ] Persistencia de archivos de audio y reapertura completa de proyectos.
