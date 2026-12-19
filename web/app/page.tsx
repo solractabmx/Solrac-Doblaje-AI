@@ -336,7 +336,8 @@ export default function HomePage() {
 
       element.pause();
       element.currentTime = 0;
-      element.muted = true;
+      element.muted = previousMuted;
+      element.volume = originalVolume;
       await audioContext.resume();
       await new Promise<void>((resolve) => {
         if (element.readyState >= 2) resolve();
@@ -357,10 +358,8 @@ export default function HomePage() {
       });
 
       await new Promise<void>((resolve) => {
-        const finish = () => resolve();
-        if (element.ended) finish();
-        else element.addEventListener("ended", finish, { once: true });
-        window.setTimeout(finish, Math.max(duration, ...audioClips.map((clip) => clip.start + clip.trimEnd - clip.trimStart)) * 1000 + 300);
+        const totalMs = Math.max(duration, ...audioClips.map((clip) => clip.start + clip.trimEnd - clip.trimStart)) * 1000 + 500;
+        window.setTimeout(resolve, totalMs);
       });
       if (recorder.state !== "inactive") recorder.stop();
       const blob = await recording;
