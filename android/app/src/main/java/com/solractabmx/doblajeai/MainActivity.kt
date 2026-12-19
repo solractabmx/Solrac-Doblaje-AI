@@ -244,10 +244,18 @@ private fun TimelineEditor(durationMs: Long) {
     val cues = remember(durationMs) { mutableStateListOf<SubtitleCue>() }
     val audioSegments = remember(durationMs) { mutableStateListOf<AudioSegment>() }
     var nextAudioId by remember(durationMs) { mutableIntStateOf(1) }
-    val playingAudioIds = remember { mutableStateListOf<Int>() }
+    val playingAudioIds = remember(durationMs) { mutableStateListOf<Int>() }
     val context = LocalContext.current
     val segmentPlayers = remember(context) { mutableMapOf<Int, ExoPlayer>() }
-    DisposableEffect(segmentPlayers) { onDispose { segmentPlayers.values.forEach { it.release() }; segmentPlayers.clear() } }
+    DisposableEffect(durationMs, segmentPlayers) {
+        onDispose {
+            segmentPlayers.values.forEach { player ->
+                player.pause()
+                player.release()
+            }
+            segmentPlayers.clear()
+        }
+    }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
