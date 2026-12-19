@@ -198,7 +198,10 @@ private fun HomeContent(onProjectSaved: () -> Unit) {
         }
     }
 
-    selectedVideo?.let { VideoPreview(uri = it) }
+    selectedVideo?.let { uri ->
+        VideoPreview(uri = uri)
+        TimelineEditor(durationMs = info?.durationMs ?: 0L)
+    }
 
     Text("Flujo de trabajo", color = Color.White, style = MaterialTheme.typography.titleMedium)
     WorkflowRow("01", "Importar vídeo", "Selecciona un archivo de tu dispositivo")
@@ -212,6 +215,75 @@ private fun HomeContent(onProjectSaved: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun TimelineEditor(durationMs: Long) {
+    val totalSeconds = (durationMs / 1000L).coerceAtLeast(1L)
+    var playhead by remember(durationMs) { mutableFloatStateOf(0f) }
+    val currentLabel = formatClock(playhead.toLong())
+    val totalLabel = formatClock(totalSeconds)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = AppSurface),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Línea de tiempo", color = Color.White, style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(currentLabel, color = Accent, fontWeight = FontWeight.Bold)
+                Text(totalLabel, color = Muted)
+            }
+            Slider(
+                value = playhead.coerceIn(0f, totalSeconds.toFloat()),
+                onValueChange = { playhead = it },
+                valueRange = 0f..totalSeconds.toFloat()
+            )
+            Text("Pistas de edición", color = Color.White, fontWeight = FontWeight.SemiBold)
+            TimelineTrack("Vídeo", Color(0xFF6257A5), listOf(0.0f to 0.48f, 0.50f to 0.82f))
+            TimelineTrack("Audio original", Color(0xFF267F83), listOf(0.0f to 0.98f))
+            TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), listOf(0.12f to 0.32f, 0.38f to 0.60f, 0.66f to 0.90f))
+            TimelineTrack("Subtítulos", Color(0xFF76518F), listOf(0.08f to 0.25f, 0.30f to 0.50f, 0.55f to 0.78f))
+            Text(
+                "Vista preliminar de pistas: los bloques son marcadores visuales. La edición y sincronización real se habilitarán en la siguiente etapa.",
+                color = Muted, style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimelineTrack(
+    title: String,
+    tint: Color,
+    segments: List<Pair<Float, Float>>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, color = Muted, style = MaterialTheme.typography.labelMedium)
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(28.dp)
+                .background(Color(0xFF0D1220), RoundedCornerShape(7.dp))
+        ) {
+            segments.forEach { segment ->
+                val start = segment.first.coerceIn(0f, 1f)
+                val end = segment.second.coerceIn(start, 1f)
+                Box(
+                    Modifier.offset(x = maxWidth * start)
+                        .width(maxWidth * (end - start))
+                        .fillMaxHeight()
+                        .padding(2.dp)
+                        .background(tint, RoundedCornerShape(5.dp))
+                )
+            }
+        }
+    }
+}
+
+private fun formatClock(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0)
+    return "%02d:%02d:%02d".format(safe / 3600, (safe % 3600) / 60, safe % 60)
 }
 
 @Composable
