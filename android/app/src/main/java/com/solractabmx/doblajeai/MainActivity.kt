@@ -217,12 +217,19 @@ private fun HomeContent(onProjectSaved: () -> Unit) {
     }
 }
 
+private data class SubtitleCue(
+    val id: Int,
+    val text: String,
+    val startSeconds: Float,
+    val endSeconds: Float
+)
+
 @Composable
 private fun TimelineEditor(durationMs: Long) {
-    val totalSeconds = (durationMs / 1000L).coerceAtLeast(1L)
+    val totalSeconds = (durationMs / 1000f).coerceAtLeast(1f)
     var playhead by remember(durationMs) { mutableFloatStateOf(0f) }
-    val currentLabel = formatClock(playhead.toLong())
-    val totalLabel = formatClock(totalSeconds)
+    val cues = remember(durationMs) { mutableStateListOf<SubtitleCue>() }
+    var nextId by remember(durationMs) { mutableIntStateOf(1) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -233,21 +240,73 @@ private fun TimelineEditor(durationMs: Long) {
             Text("Línea de tiempo", color = Color.White, style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(currentLabel, color = Accent, fontWeight = FontWeight.Bold)
-                Text(totalLabel, color = Muted)
+                Text(formatClock(playhead.toLong()), color = Accent, fontWeight = FontWeight.Bold)
+                Text(formatClock(totalSeconds.toLong()), color = Muted)
             }
             Slider(
-                value = playhead.coerceIn(0f, totalSeconds.toFloat()),
+                value = playhead.coerceIn(0f, totalSeconds),
                 onValueChange = { playhead = it },
-                valueRange = 0f..totalSeconds.toFloat()
+                valueRange = 0f..totalSeconds
             )
             Text("Pistas de edición", color = Color.White, fontWeight = FontWeight.SemiBold)
-            TimelineTrack("Vídeo", Color(0xFF6257A5), listOf(0.0f to 0.48f, 0.50f to 0.82f))
-            TimelineTrack("Audio original", Color(0xFF267F83), listOf(0.0f to 0.98f))
-            TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), listOf(0.12f to 0.32f, 0.38f to 0.60f, 0.66f to 0.90f))
-            TimelineTrack("Subtítulos", Color(0xFF76518F), listOf(0.08f to 0.25f, 0.30f to 0.50f, 0.55f to 0.78f))
+            TimelineTrack("Vídeo", Color(0xFF6257A5), listOf(0f to 1f))
+            TimelineTrack("Audio original", Color(0xFF267F83), listOf(0f to 1f))
+            TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), emptyList())
+            val subtitleBlocks = cues.map { (it.startSeconds / totalSeconds) to (it.endSeconds / totalSeconds) }
+            TimelineTrack("Subtítulos", Color(0xFF76518F), subtitleBlocks)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Editor de subtítulos", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Button(onClick = {
+                    val startValue = playhead.coerceIn(0f, (totalSeconds - 0.1f).coerceAtLeast(0f))
+                    val endValue = (startValue + 3f).coerceAtMost(totalSeconds).coerceAtLeast(startValue + 0.1f)
+                    cues.add(SubtitleCue(nextId++, "", startValue, endValue))
+                }) { Text("+ Añadir") }
+            }
+            if (cues.isEmpty()) {
+                Text("Mueve el cabezal y añade un subtítulo para comenzar.", color = Muted,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            cues.forEachIndexed { index, cue ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF20283A))) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Subtítulo " + (index + 1), color = Accent, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(
+                            value = cue.text,
+                            onValueChange = { value -> cues[index] = cue.copy(text = value) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Texto del diálogo") },
+                            minLines = 2
+                        )
+                        Text("Inicio: " + "%.1f".format(cue.startSeconds) + " s", color = Muted)
+                        Slider(
+                            value = cue.startSeconds,
+                            onValueChange = { value ->
+                                val safe = value.coerceAtMost(cue.endSeconds - 0.1f)
+                                cues[index] = cue.copy(startSeconds = safe)
+                            },
+                            valueRange = 0f..(cue.endSeconds - 0.1f).coerceAtLeast(0f)
+                        )
+                        Text("Final: " + "%.1f".format(cue.endSeconds) + " s", color = Muted)
+                        Slider(
+                            value = cue.endSeconds,
+                            onValueChange = { value ->
+                                cues[index] = cue.copy(endSeconds = value.coerceAtLeast(cue.startSeconds + 0.1f))
+                            },
+                            valueRange = (cue.startSeconds + 0.1f).coerceAtMost(totalSeconds)..totalSeconds
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = { playhead = cue.startSeconds }) { Text("Ir al inicio") }
+                            TextButton(onClick = { cues.removeAt(index) }) {
+                                Text("Eliminar", color = Color(0xFFFF8B8B))
+                            }
+                        }
+                    }
+                }
+            }
             Text(
-                "Vista preliminar de pistas: los bloques son marcadores visuales. La edición y sincronización real se habilitarán en la siguiente etapa.",
+                "Los subtítulos se editan en esta sesión. El guardado permanente de pistas se integrará con el formato de proyecto.",
                 color = Muted, style = MaterialTheme.typography.bodySmall
             )
         }
