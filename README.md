@@ -20,6 +20,8 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Aplicación Android inicial con Jetpack Compose.
 - [x] Interfaz web inicial con Next.js.
 - [x] Selector de vídeos y vista previa local en Android y web.
+- [x] Lectura de duración, resolución, formato y tamaño del vídeo.
+- [x] Guardado y eliminación de registros de proyectos locales en Android y navegador.
 - [ ] Administrador de modelos locales.
 - [ ] Integración de transcripción, traducción y TTS.
 - [ ] Análisis facial y sincronización labial.
