@@ -54,6 +54,7 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - En web, la exportación reproduce el vídeo local en tiempo real, captura el audio original y mezcla los clips en sus posiciones; los subtítulos se dibujan sobre la imagen. El formato depende de MediaRecorder del navegador: MP4 cuando está disponible, de lo contrario WebM. Por ahora está limitada a 5 minutos.
 - En Android, Media3 Transformer puede exportar un MP4 con el vídeo, el audio original y secuencias de voz superpuestas en sus posiciones de la línea de tiempo. Respeta los recortes y volúmenes configurados y normaliza las pistas a PCM estéreo de 16 bits antes de codificar AAC. El archivo se guarda en el directorio privado Movies de la app. Esta nueva composición aún requiere pruebas en CodeAssist y dispositivos reales.
 - En Android, los subtítulos editados también pueden guardarse como archivo SRT mediante el selector de documentos. El SRT es un archivo independiente; todavía no se incrusta en el MP4.
+- La mezcla Android convierte las fuentes de audio a PCM de 16 bits y estéreo antes de codificar AAC; incluye matrices de conversión para fuentes mono, estéreo y multicanal de hasta 6 canales. Los fundidos cruzados y la incrustación de subtítulos todavía no forman parte de esta exportación.
 - Ninguna de estas exportaciones sube archivos a Vercel o a un servidor remoto.
 
 ## Estructura
