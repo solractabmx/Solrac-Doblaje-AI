@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 type SubtitleCue = { id: string; text: string; start: number; end: number };
+type AudioClip = { id: string; name: string; url: string; duration: number; start: number };
 
 type SavedProject = {
   id: string;
@@ -14,6 +15,7 @@ type SavedProject = {
   height: number;
   savedAt: number;
   subtitles?: SubtitleCue[];
+  audioClips?: { name: string; duration: number; start: number }[];
 };
 
 function toSrtTime(seconds: number) {
@@ -72,6 +74,8 @@ export default function HomePage() {
   const videoElement = useRef<HTMLVideoElement>(null);
   const [playhead, setPlayhead] = useState(0);
   const [subtitles, setSubtitles] = useState<SubtitleCue[]>([]);
+  const [audioClips, setAudioClips] = useState<AudioClip[]>([]);
+  const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
 
   useEffect(() => {
     try {
@@ -95,6 +99,40 @@ export default function HomePage() {
     return () => URL.revokeObjectURL(url);
   }, [video]);
 
+  function syncAudioPlayback(time: number, playing: boolean) {
+    audioClips.forEach((clip) => {
+      const element = audioRefs.current[clip.id];
+      if (!element) return;
+      const localTime = time - clip.start;
+      if (playing && localTime >= 0 && localTime < clip.duration) {
+        if (Math.abs(element.currentTime - localTime) > 0.35) element.currentTime = localTime;
+        if (element.paused) void element.play().catch(() => undefined);
+      } else if (!element.paused) {
+        element.pause();
+      }
+    });
+  }
+
+  function addAudioFiles(files: FileList | null) {
+    if (!files) return;
+    Array.from(files).forEach((file) => {
+      const url = URL.createObjectURL(file);
+      const probe = new Audio(url);
+      probe.onloadedmetadata = () => {
+        const clip: AudioClip = {
+          id: "audio-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+          name: file.name,
+          url,
+          duration: Number.isFinite(probe.duration) ? probe.duration : 0,
+          start: playhead,
+        };
+        setAudioClips((items) => [...items, clip]);
+        probe.src = "";
+      };
+      probe.onerror = () => URL.revokeObjectURL(url);
+    });
+  }
+
   function saveProject() {
     if (!video) return;
     const project: SavedProject = {
@@ -107,6 +145,7 @@ export default function HomePage() {
       height: dimensions.height,
       savedAt: Date.now(),
       subtitles,
+      audioClips: audioClips.map(({ name, duration, start }) => ({ name, duration, start })),
     };
     const next = [project, ...projects.filter((item) => item.id !== project.id)];
     setProjects(next);
@@ -174,7 +213,13 @@ export default function HomePage() {
             src={previewUrl}
             controls
             playsInline
-            onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
+            onTimeUpdate={(event) => {
+              const time = event.currentTarget.currentTime;
+              setPlayhead(time);
+              syncAudioPlayback(time, !event.currentTarget.paused);
+            }}
+            onPlay={(event) => syncAudioPlayback(event.currentTarget.currentTime, true)}
+            onPause={(event) => syncAudioPlayback(event.currentTarget.currentTime, false)}
             onLoadedMetadata={(event) => {
               const element = event.currentTarget;
               setDuration(Number.isFinite(element.duration) ? element.duration : 0);
@@ -215,7 +260,14 @@ export default function HomePage() {
             <div className="track-list">
               <TimelineTrack title="Vídeo" tone="video" blocks={[{ start: 0, width: 100 }]} />
               <TimelineTrack title="Audio original" tone="original" blocks={[{ start: 0, width: 100 }]} />
-              <TimelineTrack title="Voces dobladas" tone="voice" blocks={[{ start: 12, width: 22 }, { start: 40, width: 24 }, { start: 70, width: 20 }]} />
+              <TimelineTrack
+                title="Voces dobladas"
+                tone="voice"
+                blocks={audioClips.map((clip) => ({
+                  start: duration > 0 ? (clip.start / duration) * 100 : 0,
+                  width: duration > 0 ? Math.max(1, (clip.duration / duration) * 100) : 5,
+                }))}
+              />
               <div className="track-row">
                 <span className="track-title">Subtítulos</span>
                 <div className="track-lane">
@@ -237,6 +289,64 @@ export default function HomePage() {
                   ))}
                 </div>
               </div>
+            </div>
+            <div className="audio-editor">
+              <div className="subtitle-editor-heading">
+                <h3>Segmentos de audio y voces</h3>
+                <label className="clear-button audio-import">
+                  + Importar audio
+                  <input type="file" accept="audio/*" multiple onChange={(event) => {
+                    addAudioFiles(event.target.files);
+                    event.currentTarget.value = "";
+                  }} />
+                </label>
+              </div>
+              {audioClips.length === 0 ? (
+                <p className="privacy-note">Importa archivos de voz o audio. Se colocarán en la posición actual del vídeo.</p>
+              ) : audioClips.map((clip) => (
+                <div className="audio-clip-card" key={clip.id}>
+                  <div className="audio-clip-title">
+                    <strong>{clip.name}</strong>
+                    <span>{formatClock(clip.duration)}</span>
+                  </div>
+                  <div className="cue-times">
+                    <label>Inicio en vídeo (s)
+                      <input type="number" min={0} max={duration || undefined} step={0.1}
+                        value={clip.start}
+                        onChange={(event) => {
+                          const value = Math.max(0, Math.min(Number(event.target.value) || 0, duration || Number.MAX_SAFE_INTEGER));
+                          setAudioClips((items) => items.map((item) => item.id === clip.id ? { ...item, start: value } : item));
+                          const videoTime = videoElement.current?.currentTime ?? playhead;
+                          syncAudioPlayback(videoTime, Boolean(videoElement.current && !videoElement.current.paused));
+                        }} />
+                    </label>
+                    <button className="clear-button" type="button" onClick={() => {
+                      const audio = audioRefs.current[clip.id];
+                      if (audio) { audio.pause(); audio.currentTime = 0; }
+                    }}>Reiniciar audio</button>
+                    <button className="clear-button" type="button" onClick={() => {
+                      const audio = audioRefs.current[clip.id];
+                      if (audio) { audio.pause(); audio.currentTime = 0; }
+                      URL.revokeObjectURL(clip.url);
+                      delete audioRefs.current[clip.id];
+                      setAudioClips((items) => items.filter((item) => item.id !== clip.id));
+                    }}>Eliminar</button>
+                  </div>
+                  <audio
+                    ref={(element) => { audioRefs.current[clip.id] = element; }}
+                    src={clip.url}
+                    preload="auto"
+                    className="audio-hidden"
+                  />
+                  <button className="clear-button" type="button" onClick={() => {
+                    const audio = audioRefs.current[clip.id];
+                    if (!audio) return;
+                    audio.currentTime = 0;
+                    void audio.play().catch(() => undefined);
+                  }}>Escuchar segmento</button>
+                </div>
+              ))}
+              <p className="privacy-note">Los segmentos se reproducen al avanzar el vídeo cuando su posición está dentro del clip. El historial guarda sus tiempos, pero los archivos de audio siguen siendo temporales de esta sesión.</p>
             </div>
             <div className="subtitle-editor">
               <div className="subtitle-editor-heading">
