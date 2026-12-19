@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 type SubtitleCue = { id: string; text: string; start: number; end: number };
-type AudioClip = { id: string; name: string; url: string; duration: number; start: number };
+type AudioClip = { id: string; name: string; url: string; duration: number; start: number; trimStart: number; trimEnd: number };
 
 type SavedProject = {
   id: string;
@@ -104,8 +104,10 @@ export default function HomePage() {
       const element = audioRefs.current[clip.id];
       if (!element) return;
       const localTime = time - clip.start;
-      if (playing && localTime >= 0 && localTime < clip.duration) {
-        if (Math.abs(element.currentTime - localTime) > 0.35) element.currentTime = localTime;
+      const sourceTime = clip.trimStart + localTime;
+      const usableDuration = clip.trimEnd - clip.trimStart;
+      if (playing && localTime >= 0 && localTime < usableDuration) {
+        if (Math.abs(element.currentTime - sourceTime) > 0.35) element.currentTime = sourceTime;
         if (element.paused) void element.play().catch(() => undefined);
       } else if (!element.paused) {
         element.pause();
@@ -125,6 +127,8 @@ export default function HomePage() {
           url,
           duration: Number.isFinite(probe.duration) ? probe.duration : 0,
           start: playhead,
+          trimStart: 0,
+          trimEnd: Number.isFinite(probe.duration) ? probe.duration : 0,
         };
         setAudioClips((items) => [...items, clip]);
         probe.src = "";
@@ -145,7 +149,7 @@ export default function HomePage() {
       height: dimensions.height,
       savedAt: Date.now(),
       subtitles,
-      audioClips: audioClips.map(({ name, duration, start }) => ({ name, duration, start })),
+      audioClips: audioClips.map(({ name, duration, start, trimStart, trimEnd }) => ({ name, duration, start, trimStart, trimEnd })),
     };
     const next = [project, ...projects.filter((item) => item.id !== project.id)];
     setProjects(next);
@@ -307,7 +311,21 @@ export default function HomePage() {
                 <div className="audio-clip-card" key={clip.id}>
                   <div className="audio-clip-title">
                     <strong>{clip.name}</strong>
-                    <span>{formatClock(clip.duration)}</span>
+                    <span>{formatClock(clip.trimEnd - clip.trimStart)} / {formatClock(clip.duration)}</span>
+                  </div>
+                  <div className="audio-trim-controls">
+                    <label>Recorte inicial · {clip.trimStart.toFixed(2)} s
+                      <input type="range" min={0} max={Math.max(0, clip.trimEnd - 0.1)} step={0.05}
+                        value={clip.trimStart}
+                        onChange={(event) => setAudioClips((items) => items.map((item) => item.id === clip.id
+                          ? { ...item, trimStart: Math.min(Number(event.target.value), item.trimEnd - 0.1) } : item))} />
+                    </label>
+                    <label>Recorte final · {clip.trimEnd.toFixed(2)} s
+                      <input type="range" min={Math.min(clip.duration, clip.trimStart + 0.1)} max={clip.duration} step={0.05}
+                        value={clip.trimEnd}
+                        onChange={(event) => setAudioClips((items) => items.map((item) => item.id === clip.id
+                          ? { ...item, trimEnd: Math.max(Number(event.target.value), item.trimStart + 0.1) } : item))} />
+                    </label>
                   </div>
                   <div className="cue-times">
                     <label>Inicio en vídeo (s)
@@ -346,7 +364,7 @@ export default function HomePage() {
                   }}>Escuchar segmento</button>
                 </div>
               ))}
-              <p className="privacy-note">Los segmentos se reproducen al avanzar el vídeo cuando su posición está dentro del clip. El historial guarda sus tiempos, pero los archivos de audio siguen siendo temporales de esta sesión.</p>
+              <p className="privacy-note">Los segmentos se reproducen al avanzar el vídeo cuando su posición está dentro del clip. Puedes recortar el inicio y el final sin alterar el archivo original. El historial guarda los ajustes, pero los archivos de audio siguen siendo temporales de esta sesión.</p>
             </div>
             <div className="subtitle-editor">
               <div className="subtitle-editor-heading">
