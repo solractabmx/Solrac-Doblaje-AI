@@ -146,11 +146,18 @@ export default function HomePage() {
     if (isExportingMix) return;
     setIsExportingMix(true);
     setNotice("Preparando mezcla local…");
+    let decodeContext: AudioContext | null = null;
     try {
       const sampleRate = 44100;
       const mixDuration = Math.max(duration, ...audioClips.map((clip) => clip.start + clip.trimEnd - clip.trimStart), 0.1);
+      if (mixDuration > 15 * 60) {
+        throw new Error("La mezcla supera el límite seguro de 15 minutos para exportación WAV en el navegador.");
+      }
+      if (typeof OfflineAudioContext === "undefined" || typeof AudioContext === "undefined") {
+        throw new Error("Este navegador no admite la mezcla de audio local.");
+      }
       const offline = new OfflineAudioContext(2, Math.ceil(mixDuration * sampleRate), sampleRate);
-      const decodeContext = new AudioContext();
+      decodeContext = new AudioContext();
       const tracks: { buffer: AudioBuffer; start: number; trimStart: number; trimEnd: number; volume: number }[] = [];
 
       for (const clip of audioClips) {
@@ -214,11 +221,13 @@ export default function HomePage() {
       link.download = "solrac-doblaje-mezcla.wav";
       link.click();
       URL.revokeObjectURL(url);
-      await decodeContext.close();
       setNotice("Mezcla WAV exportada correctamente.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo exportar la mezcla.");
     } finally {
+      if (decodeContext && decodeContext.state !== "closed") {
+        await decodeContext.close().catch(() => undefined);
+      }
       setIsExportingMix(false);
     }
   }
