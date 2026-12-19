@@ -644,7 +644,86 @@ private fun ProjectsContent(projects: List<LocalProject>, onDelete: (String) -> 
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPreview(uri: Uri) {
+private fun VideoPreview(
+    uri: Uri,
+    originalVolume: Float,
+    onOriginalVolumeChange: (Float) -> Unit
+) {
+    val context = LocalContext.current
+    var exporting by remember(uri) { mutableStateOf(false) }
+    var exportMessage by remember(uri) { mutableStateOf("") }
+    val player = remember(uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+            playWhenReady = false
+            volume = originalVolume
+        }
+    }
+    DisposableEffect(player) {
+        onDispose { player.pause(); player.release() }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = AppSurface),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text("Vista previa", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Volumen del audio original: " + (originalVolume * 100).toInt() + "%", color = Muted)
+            Slider(value = originalVolume, onValueChange = {
+                onOriginalVolumeChange(it)
+                player.volume = it
+            }, valueRange = 0f..1f)
+            Spacer(Modifier.height(8.dp))
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().height(210.dp),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply { this.player = player; useController = true }
+                },
+                update = { it.player = player }
+            )
+            Button(
+                onClick = {
+                    if (exporting) return@Button
+                    val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir
+                    if (!outputDir.exists()) outputDir.mkdirs()
+                    val output = File(outputDir, "solrac-doblaje-base-${System.currentTimeMillis()}.mp4")
+                    exporting = true
+                    exportMessage = "Preparando MP4 base local…"
+                    val transformer = Transformer.Builder(context)
+                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, result: ExportResult) {
+                                exporting = false
+                                exportMessage = "MP4 base guardado en: " + output.absolutePath +
+                                    ". Para incluir las voces usa «Exportar MP4 con voces mezcladas» en la línea de tiempo."
+                            }
+                            override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+                                exporting = false
+                                output.delete()
+                                exportMessage = "Error al exportar MP4: " + (exception.message ?: "formato no compatible")
+                            }
+                        }).build()
+                    try {
+                        transformer.start(MediaItem.fromUri(uri), output.absolutePath)
+                    } catch (error: Exception) {
+                        exporting = false
+                        output.delete()
+                        exportMessage = "No se pudo iniciar la exportación: " + (error.message ?: "error desconocido")
+                    }
+                },
+                enabled = !exporting,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (exporting) "Exportando MP4…" else "Exportar vídeo base MP4") }
+            if (exportMessage.isNotBlank()) {
+                Text(exportMessage, color = if (exportMessage.startsWith("Error") || exportMessage.startsWith("No se pudo")) Color(0xFFFF8B8B) else Muted,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
 private fun readAudioDuration(context: Context, uri: Uri): Float {
     val retriever = MediaMetadataRetriever()
     return try {
