@@ -231,7 +231,9 @@ private data class AudioSegment(
     val name: String,
     val uri: Uri,
     val durationSeconds: Float,
-    val startSeconds: Float
+    val startSeconds: Float,
+    val trimStartSeconds: Float = 0f,
+    val trimEndSeconds: Float = durationSeconds
 )
 
 @Composable
@@ -280,7 +282,7 @@ private fun TimelineEditor(durationMs: Long) {
             TimelineTrack("Vídeo", Color(0xFF6257A5), listOf(0f to 1f))
             TimelineTrack("Audio original", Color(0xFF267F83), listOf(0f to 1f))
             val audioBlocks = audioSegments.map {
-                (it.startSeconds / totalSeconds) to ((it.startSeconds + it.durationSeconds).coerceAtMost(totalSeconds) / totalSeconds)
+                (it.startSeconds / totalSeconds) to ((it.startSeconds + it.trimEndSeconds - it.trimStartSeconds).coerceAtMost(totalSeconds) / totalSeconds)
             }
             TimelineTrack("Voces dobladas", Color(0xFF9A6A3D), audioBlocks)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -297,7 +299,12 @@ private fun TimelineEditor(durationMs: Long) {
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF20283A))) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(segment.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Duración: " + "%.1f".format(segment.durationSeconds) + " s", color = Muted)
+                        Text("Duración original: " + "%.1f".format(segment.durationSeconds) + " s", color = Muted)
+                        Text("Recorte inicial: " + "%.1f".format(segment.trimStartSeconds) + " s", color = Muted)
+                        Slider(value = segment.trimStartSeconds.coerceIn(0f, (segment.trimEndSeconds - 0.1f).coerceAtLeast(0f)), onValueChange = { value -> audioSegments[index] = segment.copy(trimStartSeconds = value.coerceAtMost(segment.trimEndSeconds - 0.1f)) }, valueRange = 0f..(segment.trimEndSeconds - 0.1f).coerceAtLeast(0f))
+                        Text("Recorte final: " + "%.1f".format(segment.trimEndSeconds) + " s", color = Muted)
+                        Slider(value = segment.trimEndSeconds.coerceIn((segment.trimStartSeconds + 0.1f).coerceAtMost(segment.durationSeconds), segment.durationSeconds), onValueChange = { value -> audioSegments[index] = segment.copy(trimEndSeconds = value.coerceAtLeast(segment.trimStartSeconds + 0.1f)) }, valueRange = (segment.trimStartSeconds + 0.1f).coerceAtMost(segment.durationSeconds)..segment.durationSeconds)
+                        Text("Duración del fragmento: " + "%.1f".format(segment.trimEndSeconds - segment.trimStartSeconds) + " s", color = Color(0xFF54D6C8))
                         Text("Inicio en proyecto: " + "%.1f".format(segment.startSeconds) + " s", color = Muted)
                         Slider(
                             value = segment.startSeconds.coerceIn(0f, (totalSeconds - 0.1f).coerceAtLeast(0f)),
@@ -310,7 +317,7 @@ private fun TimelineEditor(durationMs: Long) {
                                     audioPlayer.pause()
                                     playingAudioId = -1
                                 } else {
-                                    audioPlayer.setMediaItem(MediaItem.fromUri(segment.uri))
+                                    audioPlayer.setMediaItem(MediaItem.Builder().setUri(segment.uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs((segment.trimStartSeconds * 1000).toLong()).setEndPositionMs((segment.trimEndSeconds * 1000).toLong()).build()).build())
                                     audioPlayer.prepare()
                                     audioPlayer.play()
                                     playingAudioId = segment.id
@@ -381,7 +388,7 @@ private fun TimelineEditor(durationMs: Long) {
                 }
             }
             Text(
-                "Los clips de audio se pueden importar, escuchar, mover y eliminar. El recorte fino y el guardado completo de pistas se añadirán después.",
+                "Los clips se pueden importar, escuchar, mover y recortar sin alterar el archivo original. El guardado completo de pistas se añadirá después.",
                 color = Muted, style = MaterialTheme.typography.bodySmall
             )
         }
