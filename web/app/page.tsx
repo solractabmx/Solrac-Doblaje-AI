@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type SavedProject = {
   id: string;
@@ -13,6 +13,42 @@ type SavedProject = {
   savedAt: number;
 };
 
+function formatClock(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours > 0
+    ? [hours, minutes, secs].map((part) => String(part).padStart(2, "0")).join(":")
+    : [minutes, secs].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function TimelineTrack({
+  title,
+  tone,
+  blocks,
+}: {
+  title: string;
+  tone: "video" | "original" | "voice" | "subtitles";
+  blocks: { start: number; width: number }[];
+}) {
+  return (
+    <div className="track-row">
+      <span className="track-title">{title}</span>
+      <div className="track-lane">
+        {blocks.map((block, index) => (
+          <span
+            className={"track-block track-" + tone}
+            key={index}
+            style={{ left: block.start + "%", width: block.width + "%" }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [video, setVideo] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -20,6 +56,8 @@ export default function HomePage() {
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [notice, setNotice] = useState("");
+  const videoElement = useRef<HTMLVideoElement>(null);
+  const [playhead, setPlayhead] = useState(0);
 
   useEffect(() => {
     try {
@@ -34,6 +72,7 @@ export default function HomePage() {
     if (!video) {
       setPreviewUrl(null);
       setDuration(0);
+      setPlayhead(0);
       setDimensions({ width: 0, height: 0 });
       return;
     }
@@ -115,10 +154,12 @@ export default function HomePage() {
             </button>
           </div>
           <video
+            ref={videoElement}
             className="video-preview"
             src={previewUrl}
             controls
             playsInline
+            onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
             onLoadedMetadata={(event) => {
               const element = event.currentTarget;
               setDuration(Number.isFinite(element.duration) ? element.duration : 0);
@@ -129,6 +170,43 @@ export default function HomePage() {
             Duración: {duration ? new Date(duration * 1000).toISOString().slice(11, 19) : "Leyendo…"}
             {" · "}Resolución: {dimensions.width && dimensions.height ? `${dimensions.width} × ${dimensions.height}` : "Leyendo…"}
           </p>
+          <section className="timeline-panel" aria-label="Editor de línea de tiempo">
+            <div className="timeline-heading">
+              <div>
+                <p className="eyebrow">EDITOR MULTIPISTA</p>
+                <h2>Línea de tiempo</h2>
+              </div>
+              <span className="timeline-clock">
+                {formatClock(playhead)} / {formatClock(duration)}
+              </span>
+            </div>
+            <input
+              className="timeline-scrubber"
+              type="range"
+              min={0}
+              max={Math.max(duration, 0.1)}
+              step={0.05}
+              value={Math.min(playhead, duration || 0)}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                setPlayhead(next);
+                if (videoElement.current) videoElement.current.currentTime = next;
+              }}
+              aria-label="Posición de reproducción"
+            />
+            <div className="timeline-ruler">
+              <span>00:00</span><span>{formatClock(duration / 2)}</span><span>{formatClock(duration)}</span>
+            </div>
+            <div className="track-list">
+              <TimelineTrack title="Vídeo" tone="video" blocks={[{ start: 0, width: 100 }]} />
+              <TimelineTrack title="Audio original" tone="original" blocks={[{ start: 0, width: 100 }]} />
+              <TimelineTrack title="Voces dobladas" tone="voice" blocks={[{ start: 12, width: 22 }, { start: 40, width: 24 }, { start: 70, width: 20 }]} />
+              <TimelineTrack title="Subtítulos" tone="subtitles" blocks={[{ start: 8, width: 18 }, { start: 31, width: 20 }, { start: 58, width: 25 }]} />
+            </div>
+            <p className="privacy-note">
+              Los bloques de doblaje y subtítulos son marcadores de muestra. El control de posición ya mueve el vídeo; la edición de segmentos llegará en la siguiente fase.
+            </p>
+          </section>
           <button className="primary" type="button" onClick={saveProject}>Guardar proyecto</button>
           {notice && <p className="privacy-note">{notice}</p>}
           <p className="privacy-note">
