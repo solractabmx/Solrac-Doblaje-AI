@@ -336,7 +336,7 @@ export default function HomePage() {
 
       element.pause();
       element.currentTime = 0;
-      element.muted = previousMuted;
+      element.muted = false;
       element.volume = originalVolume;
       await audioContext.resume();
       await new Promise<void>((resolve) => {
