@@ -340,11 +340,11 @@ export default function HomePage() {
                     </label>
                     <button className="clear-button" type="button" onClick={() => {
                       const audio = audioRefs.current[clip.id];
-                      if (audio) { audio.pause(); audio.currentTime = 0; }
+                      if (audio) { audio.pause(); audio.currentTime = clip.trimStart; }
                     }}>Reiniciar audio</button>
                     <button className="clear-button" type="button" onClick={() => {
                       const audio = audioRefs.current[clip.id];
-                      if (audio) { audio.pause(); audio.currentTime = 0; }
+                      if (audio) { audio.pause(); audio.currentTime = clip.trimStart; }
                       URL.revokeObjectURL(clip.url);
                       delete audioRefs.current[clip.id];
                       setAudioClips((items) => items.filter((item) => item.id !== clip.id));
@@ -355,11 +355,17 @@ export default function HomePage() {
                     src={clip.url}
                     preload="auto"
                     className="audio-hidden"
+                    onTimeUpdate={(event) => {
+                      if (event.currentTarget.currentTime >= clip.trimEnd) {
+                        event.currentTarget.pause();
+                        event.currentTarget.currentTime = clip.trimStart;
+                      }
+                    }}
                   />
                   <button className="clear-button" type="button" onClick={() => {
                     const audio = audioRefs.current[clip.id];
                     if (!audio) return;
-                    audio.currentTime = 0;
+                    audio.currentTime = clip.trimStart;
                     void audio.play().catch(() => undefined);
                   }}>Escuchar segmento</button>
                 </div>
