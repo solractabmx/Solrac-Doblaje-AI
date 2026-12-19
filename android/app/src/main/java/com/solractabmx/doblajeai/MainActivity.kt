@@ -2,6 +2,7 @@ package com.solractabmx.doblajeai
 
 import android.content.Context
 import android.database.Cursor
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -12,10 +13,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Settings
@@ -27,17 +29,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.DisposableEffect
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val AppBackground = Color(0xFF0B0D14)
 private val AppSurface = Color(0xFF171D2B)
 private val Accent = Color(0xFF9A8CFF)
 private val Muted = Color(0xFFADB5C8)
+private const val PREFS = "solrac_doblaje_projects"
+private const val PROJECTS_KEY = "projects"
+
+data class VideoInfo(
+    val durationMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val sizeBytes: Long = 0L,
+    val mime: String = "Vídeo"
+)
+
+data class LocalProject(
+    val name: String,
+    val uri: String,
+    val durationMs: Long,
+    val width: Int,
+    val height: Int,
+    val sizeBytes: Long,
+    val createdAt: Long
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +79,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SolracDoblajeApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var projectRevision by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val projects = remember(projectRevision) { loadProjects(context) }
     val tabs = listOf("Inicio", "Proyectos", "Modelos", "Ajustes")
     Scaffold(
         containerColor = AppBackground,
@@ -99,8 +125,11 @@ private fun SolracDoblajeApp() {
                 color = Color.White
             )
             when (selectedTab) {
-                0 -> HomeContent()
-                1 -> PlaceholderSection("Tus proyectos aparecerán aquí.")
+                0 -> HomeContent { projectRevision++ }
+                1 -> ProjectsContent(projects) { uri ->
+                    deleteProject(context, uri)
+                    projectRevision++
+                }
                 2 -> PlaceholderSection("Administra aquí los modelos descargables.")
                 else -> PlaceholderSection("Idioma, tema y preferencias de procesamiento.")
             }
@@ -109,10 +138,12 @@ private fun SolracDoblajeApp() {
 }
 
 @Composable
-private fun HomeContent() {
+private fun HomeContent(onProjectSaved: () -> Unit) {
     val context = LocalContext.current
     var selectedVideo by remember { mutableStateOf<Uri?>(null) }
     var videoName by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<VideoInfo?>(null) }
+    var savedMessage by remember { mutableStateOf<String?>(null) }
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -121,11 +152,11 @@ private fun HomeContent() {
                 context.contentResolver.takePersistableUriPermission(
                     uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            } catch (_: SecurityException) {
-                // Some document providers do not offer persistable permissions.
-            }
+            } catch (_: SecurityException) { }
             selectedVideo = uri
             videoName = queryDisplayName(context, uri) ?: "Vídeo seleccionado"
+            info = readVideoInfo(context, uri)
+            savedMessage = null
         }
     }
 
@@ -137,22 +168,37 @@ private fun HomeContent() {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Tu estudio audiovisual", color = Color.White,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Selecciona un vídeo local para comenzar a preparar tu proyecto de doblaje.",
-                color = Muted)
+            Text("Selecciona un vídeo local para comenzar a preparar tu proyecto de doblaje.", color = Muted)
             Button(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                 Text("  Seleccionar vídeo")
             }
-            if (videoName != null) {
-                Text(videoName ?: "", color = Color(0xFF54D6C8),
-                    style = MaterialTheme.typography.bodyMedium)
+            videoName?.let { Text(it, color = Color(0xFF54D6C8)) }
+            if (info != null && selectedVideo != null) {
+                VideoDetails(info!!)
+                Button(onClick = {
+                    val uri = selectedVideo!!
+                    val project = LocalProject(
+                        name = videoName ?: "Proyecto sin nombre",
+                        uri = uri.toString(),
+                        durationMs = info!!.durationMs,
+                        width = info!!.width,
+                        height = info!!.height,
+                        sizeBytes = info!!.sizeBytes,
+                        createdAt = System.currentTimeMillis()
+                    )
+                    saveProject(context, project)
+                    savedMessage = "Proyecto guardado en este dispositivo."
+                    onProjectSaved()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Guardar proyecto")
+                }
+                savedMessage?.let { Text(it, color = Color(0xFF54D6C8)) }
             }
         }
     }
 
-    selectedVideo?.let { uri ->
-        VideoPreview(uri = uri)
-    }
+    selectedVideo?.let { VideoPreview(uri = it) }
 
     Text("Flujo de trabajo", color = Color.White, style = MaterialTheme.typography.titleMedium)
     WorkflowRow("01", "Importar vídeo", "Selecciona un archivo de tu dispositivo")
@@ -162,9 +208,56 @@ private fun HomeContent() {
     Surface(color = Color(0xFF132A2A), shape = RoundedCornerShape(14.dp)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color(0xFF54D6C8))
-            Text("  El vídeo se abre desde el almacenamiento local; no se sube a un servidor.",
-                color = Color(0xFFD5F5F0), style = MaterialTheme.typography.bodySmall)
+            Text("  El vídeo y sus datos permanecen en el almacenamiento local.", color = Color(0xFFD5F5F0),
+                style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+private fun VideoDetails(info: VideoInfo) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF20283A))) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("Información del vídeo", color = Color.White, fontWeight = FontWeight.SemiBold)
+            DetailLine("Duración", formatDuration(info.durationMs))
+            DetailLine("Resolución", if (info.width > 0 && info.height > 0) "${info.width} × ${info.height}" else "No disponible")
+            DetailLine("Tamaño", formatBytes(info.sizeBytes))
+            DetailLine("Formato", info.mime)
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Muted)
+        Text(value, color = Color.White, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ProjectsContent(projects: List<LocalProject>, onDelete: (String) -> Unit) {
+    if (projects.isEmpty()) {
+        Text("Todavía no tienes proyectos guardados. Importa un vídeo y pulsa «Guardar proyecto».", color = Muted)
+    } else {
+        Text("${projects.size} proyecto(s) guardado(s) localmente", color = Muted)
+        projects.forEach { project ->
+            Card(colors = CardDefaults.cardColors(containerColor = AppSurface)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(project.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("${project.width} × ${project.height} · ${formatDuration(project.durationMs)}",
+                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(formatBytes(project.sizeBytes), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { onDelete(project.uri) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Eliminar proyecto", tint = Color(0xFFFF8B8B))
+                    }
+                }
+            }
+        }
+        Text("Por ahora se guarda la referencia y la información del vídeo; la edición de la línea de tiempo se añadirá en la siguiente fase.",
+            color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -179,10 +272,7 @@ private fun VideoPreview(uri: Uri) {
         }
     }
     DisposableEffect(player) {
-        onDispose {
-            player.pause()
-            player.release()
-        }
+        onDispose { player.pause(); player.release() }
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -195,10 +285,7 @@ private fun VideoPreview(uri: Uri) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(210.dp),
                 factory = { viewContext ->
-                    PlayerView(viewContext).apply {
-                        this.player = player
-                        useController = true
-                    }
+                    PlayerView(viewContext).apply { this.player = player; useController = true }
                 },
                 update = { it.player = player }
             )
@@ -206,19 +293,91 @@ private fun VideoPreview(uri: Uri) {
     }
 }
 
+private fun readVideoInfo(context: Context, uri: Uri): VideoInfo {
+    val retriever = MediaMetadataRetriever()
+    var duration = 0L
+    var width = 0
+    var height = 0
+    var mime = context.contentResolver.getType(uri) ?: "Vídeo"
+    try {
+        retriever.setDataSource(context, uri)
+        duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+        height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.let { mime = it }
+    } catch (_: Exception) {
+    } finally {
+        try { retriever.release() } catch (_: Exception) { }
+    }
+    return VideoInfo(duration, width, height, queryFileSize(context, uri), mime)
+}
+
+private fun queryFileSize(context: Context, uri: Uri): Long {
+    var cursor: Cursor? = null
+    return try {
+        cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+        if (cursor != null && cursor.moveToFirst()) cursor.getLong(cursor.getColumnIndexOrThrow(OpenableColumns.SIZE)) else 0L
+    } catch (_: Exception) { 0L } finally { cursor?.close() }
+}
+
 private fun queryDisplayName(context: Context, uri: Uri): String? {
     var cursor: Cursor? = null
     return try {
-        cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
-            null, null, null)
-        if (cursor != null && cursor.moveToFirst()) {
-            cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-        } else null
-    } catch (_: Exception) {
-        null
-    } finally {
-        cursor?.close()
+        cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        if (cursor != null && cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+    } catch (_: Exception) { null } finally { cursor?.close() }
+}
+
+private fun loadProjects(context: Context): List<LocalProject> {
+    val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PROJECTS_KEY, "[]") ?: "[]"
+    return try {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            LocalProject(
+                item.optString("name"), item.optString("uri"), item.optLong("durationMs"),
+                item.optInt("width"), item.optInt("height"), item.optLong("sizeBytes"), item.optLong("createdAt")
+            )
+        }.sortedByDescending { it.createdAt }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun saveProject(context: Context, project: LocalProject) {
+    val projects = loadProjects(context).filterNot { it.uri == project.uri }.toMutableList()
+    projects.add(project)
+    val array = JSONArray()
+    projects.forEach { item ->
+        array.put(JSONObject().apply {
+            put("name", item.name); put("uri", item.uri); put("durationMs", item.durationMs)
+            put("width", item.width); put("height", item.height); put("sizeBytes", item.sizeBytes)
+            put("createdAt", item.createdAt)
+        })
     }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PROJECTS_KEY, array.toString()).apply()
+}
+
+private fun deleteProject(context: Context, uri: String) {
+    val array = JSONArray()
+    loadProjects(context).filterNot { it.uri == uri }.forEach { item ->
+        array.put(JSONObject().apply {
+            put("name", item.name); put("uri", item.uri); put("durationMs", item.durationMs)
+            put("width", item.width); put("height", item.height); put("sizeBytes", item.sizeBytes)
+            put("createdAt", item.createdAt)
+        })
+    }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PROJECTS_KEY, array.toString()).apply()
+}
+
+private fun formatDuration(ms: Long): String {
+    if (ms <= 0) return "No disponible"
+    val total = ms / 1000
+    return "%02d:%02d:%02d".format(total / 3600, (total % 3600) / 60, total % 60)
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "No disponible"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024) "%.2f GB".format(mb / 1024) else "%.1f MB".format(mb)
 }
 
 @Composable
