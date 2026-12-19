@@ -85,3 +85,8 @@ footer { margin: 70px 0 30px; color: #7f899f; font-size: .85rem; }
 .audio-clip-title strong { overflow-wrap: anywhere; font-size: .9rem; }
 .audio-clip-title span { color: var(--mint); font-size: .8rem; white-space: nowrap; }
 .audio-hidden { display: none; }
+
+.audio-trim-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.audio-trim-controls label { display: grid; gap: 7px; color: var(--muted); font-size: .78rem; }
+.audio-trim-controls input { width: 100%; accent-color: var(--accent); cursor: pointer; }
+@media (max-width: 520px) { .audio-trim-controls { grid-template-columns: 1fr; } }
