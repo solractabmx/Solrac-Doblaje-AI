@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
@@ -30,9 +32,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.DisposableEffect
 
 private val AppBackground = Color(0xFF0B0D14)
@@ -84,7 +83,7 @@ private fun SolracDoblajeApp() {
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(20.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text("SOLRAC STUDIO", color = Accent, fontWeight = FontWeight.Bold)
@@ -172,7 +171,6 @@ private fun HomeContent() {
 @Composable
 private fun VideoPreview(uri: Uri) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(uri))
@@ -180,13 +178,9 @@ private fun VideoPreview(uri: Uri) {
             playWhenReady = false
         }
     }
-    DisposableEffect(lifecycleOwner, player) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
+    DisposableEffect(player) {
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.pause()
             player.release()
         }
     }
