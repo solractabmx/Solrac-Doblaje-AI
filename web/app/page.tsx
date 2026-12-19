@@ -15,7 +15,7 @@ type SavedProject = {
   height: number;
   savedAt: number;
   subtitles?: SubtitleCue[];
-  audioClips?: { name: string; duration: number; start: number; trimStart: number; trimEnd: number }[];
+  audioClips?: { name: string; duration: number; start: number; trimStart: number; trimEnd: number; volume: number }[];
 };
 
 function toSrtTime(seconds: number) {
