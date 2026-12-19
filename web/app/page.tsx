@@ -16,6 +16,16 @@ type SavedProject = {
   subtitles?: SubtitleCue[];
 };
 
+function toSrtTime(seconds: number) {
+  const safe = Math.max(0, seconds);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const wholeSeconds = Math.floor(safe % 60);
+  const milliseconds = Math.floor((safe - Math.floor(safe)) * 1000);
+  return [hours, minutes, wholeSeconds].map((part) => String(part).padStart(2, "0")).join(":")
+    + "," + String(milliseconds).padStart(3, "0");
+}
+
 function formatClock(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "00:00";
   const total = Math.floor(seconds);
@@ -231,6 +241,28 @@ export default function HomePage() {
             <div className="subtitle-editor">
               <div className="subtitle-editor-heading">
                 <h3>Editor de subtítulos</h3>
+                {subtitles.length > 0 && (
+                  <button
+                    className="clear-button"
+                    type="button"
+                    onClick={() => {
+                      const sorted = [...subtitles].sort((a, b) => a.start - b.start);
+                      const srt = sorted.map((cue, index) =>
+                        (index + 1) + "\\n" + toSrtTime(cue.start) + " --> " + toSrtTime(cue.end)
+                        + "\\n" + cue.text + "\\n"
+                      ).join("\\n");
+                      const blob = new Blob([srt], { type: "text/srt;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const anchor = document.createElement("a");
+                      anchor.href = url;
+                      anchor.download = "solrac-doblaje-subtitulos.srt";
+                      anchor.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    Exportar .SRT
+                  </button>
+                )}
                 <button
                   className="clear-button"
                   type="button"
