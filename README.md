@@ -25,6 +25,7 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Estructura visual multipista para vídeo, audio original, voces dobladas y subtítulos.
 - [x] Control de posición sincronizado con la reproducción en la versión web.
 - [x] Creación, edición y eliminación de subtítulos con tiempos de inicio y final en Android y web (sesión actual).
+- [x] Exportación local de subtítulos a formato SRT desde la web.
 - [ ] Cortes y desplazamiento de clips de vídeo/audio.
 - [ ] Guardado y reapertura completa de proyectos con todas sus pistas.
 - [ ] Administrador de modelos locales.
