@@ -22,6 +22,9 @@ Importar vídeos, transcribir diálogos, traducirlos, generar voces sintéticas 
 - [x] Selector de vídeos y vista previa local en Android y web.
 - [x] Lectura de duración, resolución, formato y tamaño del vídeo.
 - [x] Guardado y eliminación de registros de proyectos locales en Android y navegador.
+- [x] Estructura visual multipista para vídeo, audio original, voces dobladas y subtítulos.
+- [x] Control de posición sincronizado con la reproducción en la versión web.
+- [ ] Edición real de segmentos, cortes y desplazamiento de clips en la línea de tiempo.
 - [ ] Administrador de modelos locales.
 - [ ] Integración de transcripción, traducción y TTS.
 - [ ] Análisis facial y sincronización labial.
