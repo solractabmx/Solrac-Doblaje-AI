@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.media.MediaMetadataRetriever
 import android.os.Environment
 import java.io.File
+import java.io.OutputStreamWriter
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -244,6 +245,15 @@ private data class AudioSegment(
     val volume: Float = 1f
 )
 
+private fun formatSrtTimestamp(seconds: Float): String {
+    val safe = seconds.coerceAtLeast(0f)
+    val hours = safe.toInt() / 3600
+    val minutes = (safe.toInt() % 3600) / 60
+    val wholeSeconds = safe.toInt() % 60
+    val millis = ((safe - safe.toInt()) * 1000).toInt().coerceIn(0, 999)
+    return "%02d:%02d:%02d,%03d".format(hours, minutes, wholeSeconds, millis)
+}
+
 @Composable
 private fun TimelineEditor(durationMs: Long) {
     val totalSeconds = (durationMs / 1000f).coerceAtLeast(1f)
@@ -253,6 +263,20 @@ private fun TimelineEditor(durationMs: Long) {
     var nextAudioId by remember(durationMs) { mutableIntStateOf(1) }
     val playingAudioIds = remember(durationMs) { mutableStateListOf<Int>() }
     val context = LocalContext.current
+    var pendingSrt by remember(durationMs) { mutableStateOf("") }
+    var subtitleExportMessage by remember(durationMs) { mutableStateOf("") }
+    val subtitleExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    OutputStreamWriter(stream, Charsets.UTF_8).use { writer -> writer.write(pendingSrt) }
+                } ?: throw IllegalStateException("No se pudo abrir el archivo de destino.")
+                subtitleExportMessage = "Subtítulos SRT guardados correctamente."
+            } catch (error: Exception) {
+                subtitleExportMessage = "Error al guardar SRT: " + (error.message ?: "error desconocido")
+            }
+        }
+    }
     val segmentPlayers = remember(context) { mutableMapOf<Int, ExoPlayer>() }
     DisposableEffect(durationMs, segmentPlayers) {
         onDispose {
@@ -361,6 +385,24 @@ private fun TimelineEditor(durationMs: Long) {
             }
             val subtitleBlocks = cues.map { (it.startSeconds / totalSeconds) to (it.endSeconds / totalSeconds) }
             TimelineTrack("Subtítulos", Color(0xFF76518F), subtitleBlocks)
+            Button(
+                onClick = {
+                    val ordered = cues.sortedBy { it.startSeconds }
+                    pendingSrt = ordered.mapIndexedNotNull { index, cue ->
+                        if (cue.text.isBlank()) null else
+                            "${index + 1}\n${formatSrtTimestamp(cue.startSeconds)} --> ${formatSrtTimestamp(cue.endSeconds)}\n${cue.text.trim()}\n"
+                    }.joinToString("\n")
+                    if (pendingSrt.isBlank()) {
+                        subtitleExportMessage = "Añade al menos un subtítulo con texto antes de exportar."
+                    } else {
+                        subtitleExporter.launch("solrac-doblaje-subtitulos.srt")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Exportar subtítulos SRT") }
+            if (subtitleExportMessage.isNotBlank()) {
+                Text(subtitleExportMessage, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
