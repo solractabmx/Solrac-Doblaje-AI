@@ -319,21 +319,25 @@ private fun TimelineEditor(durationMs: Long) {
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton(onClick = {
-                                if (playingAudioId == segment.id) {
-                                    audioPlayer.pause()
-                                    playingAudioId = -1
+                                val existing = segmentPlayers[segment.id]
+                                if (playingAudioIds.contains(segment.id)) {
+                                    existing?.pause()
+                                    playingAudioIds.remove(segment.id)
                                 } else {
-                                    audioPlayer.setMediaItem(MediaItem.Builder().setUri(segment.uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs((segment.trimStartSeconds * 1000).toLong()).setEndPositionMs((segment.trimEndSeconds * 1000).toLong()).build()).build())
-                                    audioPlayer.prepare()
-                                    audioPlayer.play()
-                                    playingAudioId = segment.id
+                                    val player = existing ?: ExoPlayer.Builder(context).build().also { segmentPlayers[segment.id] = it }
+                                    player.volume = segment.volume
+                                    player.setMediaItem(MediaItem.Builder().setUri(segment.uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs((segment.trimStartSeconds * 1000).toLong()).setEndPositionMs((segment.trimEndSeconds * 1000).toLong()).build()).build())
+                                    player.prepare()
+                                    player.play()
+                                    if (!playingAudioIds.contains(segment.id)) playingAudioIds.add(segment.id)
                                 }
                             }) {
-                                Icon(if (playingAudioId == segment.id) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
-                                Text(if (playingAudioId == segment.id) " Pausar" else " Escuchar")
+                                Icon(if (playingAudioIds.contains(segment.id)) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                                Text(if (playingAudioIds.contains(segment.id)) " Pausar" else " Escuchar")
                             }
                             TextButton(onClick = {
-                                if (playingAudioId == segment.id) { audioPlayer.stop(); playingAudioId = -1 }
+                                segmentPlayers.remove(segment.id)?.release()
+                                playingAudioIds.remove(segment.id)
                                 audioSegments.removeAt(index)
                             }) { Text("Eliminar", color = Color(0xFFFF8B8B)) }
                         }
