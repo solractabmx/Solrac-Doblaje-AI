@@ -90,3 +90,8 @@ footer { margin: 70px 0 30px; color: #7f899f; font-size: .85rem; }
 .audio-trim-controls label { display: grid; gap: 7px; color: var(--muted); font-size: .78rem; }
 .audio-trim-controls input { width: 100%; accent-color: var(--accent); cursor: pointer; }
 @media (max-width: 520px) { .audio-trim-controls { grid-template-columns: 1fr; } }
+
+.audio-mixer { display: grid; gap: 12px; padding: 14px; margin-top: 18px; border: 1px solid #3b4561; border-radius: 12px; background: #121827; }
+.mixer-volume { display: grid; gap: 7px; color: var(--muted); font-size: .82rem; }
+.mixer-volume input { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.audio-mixer .primary { width: fit-content; }
