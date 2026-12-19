@@ -487,6 +487,7 @@ private fun ProjectsContent(projects: List<LocalProject>, onDelete: (String) -> 
 @Composable
 private fun VideoPreview(uri: Uri) {
     val context = LocalContext.current
+    var originalVolume by remember(uri) { mutableFloatStateOf(1f) }
     val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(uri))
@@ -504,6 +505,11 @@ private fun VideoPreview(uri: Uri) {
     ) {
         Column(Modifier.padding(10.dp)) {
             Text("Vista previa", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Volumen del audio original: " + (originalVolume * 100).toInt() + "%", color = Muted)
+            Slider(value = originalVolume, onValueChange = {
+                originalVolume = it
+                player.volume = it
+            }, valueRange = 0f..1f)
             Spacer(Modifier.height(8.dp))
             AndroidView(
                 modifier = Modifier.fillMaxWidth().height(210.dp),
